@@ -87,14 +87,20 @@
       '<div class="actions"><button class="btn small" data-act="copy">Copier le lien</button><a class="btn small ghost" href="main-propre.html">Ouvrir la page</a></div></div>';
     h += open.length ? open.map(function (o) { return orderHtml(o, c.orders[o.id]); }).join("") : notice("Aucune commande en cours.");
 
-    h += '<div class="panel"><h3>Mes bobines</h3>' + spools.map(function (s) {
-      return '<div class="at-row" data-spool="' + esc(s.id) + '"><strong>' + esc(s.material) + " " + esc(s.color) + "</strong>" +
-        '<label>Grammes restants<input data-grams type="number" min="0" max="20000" inputmode="numeric" value="' + esc(s.grams_left) + '"></label>' +
-        '<button class="btn small ghost" data-act="del-spool" data-id="' + esc(s.id) + '">Supprimer</button></div>';
+    h += '<div class="panel"><h3>Mes bobines</h3><p style="color:var(--muted)">Les commandes marquées « Imprimée » se retirent toutes seules. Pour le reste (tests, ratés, stock), note les grammes utilisés ici.</p>' + spools.map(function (s) {
+      var left = Number(s.grams_left), base = Number(s.grams_initial), pct = Math.min(100, Math.round(left / base * 100));
+      return '<div class="spool" data-spool="' + esc(s.id) + '"><p><strong>' + esc(s.material) + " " + esc(s.color) + "</strong> · il reste <strong>" + g(left) + "</strong> sur " + g(base) + " (" + pct + ' %)</p>' +
+        '<div class="gauge"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="at-row"><label>Grammes utilisés<input data-used type="number" min="0" step="any" inputmode="decimal" placeholder="ex. 32"></label>' +
+        '<button class="btn small" data-act="use" data-id="' + esc(s.id) + '">Retirer</button>' +
+        '<label>Poids restant (g)<input data-f="grams_left" type="number" min="0" max="20000" step="any" inputmode="decimal" value="' + esc(s.grams_left) + '"></label>' +
+        '<label>Poids de base (g)<input data-f="grams_initial" type="number" min="1" max="20000" step="any" inputmode="decimal" value="' + esc(s.grams_initial) + '"></label>' +
+        '<button class="btn small ghost" data-act="del-spool" data-id="' + esc(s.id) + '">Supprimer</button></div></div>';
     }).join("") +
       '<form id="spool-form" class="at-row"><label>Matière<select name="material">' + MATERIALS.map(function (m) { return "<option>" + m + "</option>"; }).join("") + "</select></label>" +
       '<label>Couleur<input name="color" required maxlength="30" placeholder="Noir"></label>' +
-      '<label>Grammes<input name="grams" type="number" required min="1" max="20000" value="1000" inputmode="numeric"></label>' +
+      '<label>Poids de base (g)<input name="base" type="number" required min="1" max="20000" step="any" value="1000" inputmode="decimal"></label>' +
+      '<label>Il reste (g)<input name="grams" type="number" min="0" max="20000" step="any" placeholder="si entamée" inputmode="decimal"></label>' +
       '<button class="btn small" type="submit">Ajouter la bobine</button></form></div>';
 
     var groups = [], seen = {};
@@ -151,6 +157,14 @@
         (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () { b.textContent = "Lien copié ✓"; }, function () { prompt("Copie ce lien :", link); });
         return;
       }
+      if (act === "use") {
+        var sp = byId(spools, id), input = b.closest("[data-spool]").querySelector("[data-used]"), used = Number(input.value);
+        if (!(used > 0)) { input.focus(); return; }
+        if (used > Number(sp.grams_left)) { alert("Il ne reste que " + g(sp.grams_left) + " sur cette bobine."); return; }
+        b.disabled = true;
+        sb.from("spools").update({ grams_left: Math.round((sp.grams_left - used) * 100) / 100 }).eq("id", id).then(after(used + " g retirés."));
+        return;
+      }
       b.disabled = true;
       if (act === "filament" || act === "stock") sb.rpc("make_hand_order", { p_id: id, p_source: act }).then(after("Commande prête."));
       else if (act === "delivered") sb.from("hand_orders").update({ status: "delivered", paid: true }).eq("id", id).then(after("Commande remise et payée."));
@@ -162,8 +176,10 @@
     root.addEventListener("change", function (e) {
       var spool = e.target.closest("[data-spool]"), prod = e.target.closest("[data-product]"), v = e.target.value;
       if (spool) {
-        if (v === "" || Number(v) < 0) return;
-        sb.from("spools").update({ grams_left: Number(v) }).eq("id", spool.getAttribute("data-spool")).then(after("Bobine mise à jour."));
+        var field = e.target.getAttribute("data-f");
+        if (!field || v === "" || Number(v) < 0) return;
+        var change = {}; change[field] = Number(v);
+        sb.from("spools").update(change).eq("id", spool.getAttribute("data-spool")).then(after("Bobine mise à jour."));
       } else if (prod) {
         var f = e.target.getAttribute("data-f"), patch = {};
         patch[f] = v === "" ? null : f === "print_material" ? v : f === "stock" ? Math.max(0, parseInt(v, 10)) : f === "print_minutes" ? Math.round(Number(v)) : Number(v);
@@ -173,7 +189,7 @@
     root.addEventListener("submit", function (e) {
       e.preventDefault();
       var f = e.target;
-      sb.from("spools").insert({ material: f.elements.material.value, color: f.elements.color.value.trim(), grams_left: Number(f.elements.grams.value) }).then(after("Bobine ajoutée."));
+      sb.from("spools").insert({ material: f.elements.material.value, color: f.elements.color.value.trim(), grams_initial: Number(f.elements.base.value), grams_left: Number(f.elements.grams.value === "" ? f.elements.base.value : f.elements.grams.value) }).then(after("Bobine ajoutée."));
     });
   }
 

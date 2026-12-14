@@ -308,3 +308,4 @@ html{background:var(--bg);color-scheme:dark}
 .panel h3{margin-bottom:8px}
 .panel .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 [hidden]{display:none!important}
+.spool{padding:12px 0;border-bottom:1px solid var(--line)}.spool .at-row{border:0;padding-bottom:0}.gauge{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:6px}.gauge i{display:block;height:100%;background:var(--lime)}
