@@ -282,3 +282,29 @@ header.site .hdr>div:first-child{display:none}
 #relay-box{margin-top:6px}
 .co-side label.pay-opt input,.co-main label.check input{width:auto!important;margin:3px 0 0}.co-side label.pay-opt{margin-top:8px}
 .th{width:64px;height:64px;object-fit:cover;border-radius:12px;background:var(--surface);flex:none}
+
+/* ===== Transitions entre les pages ===== */
+html{background:var(--bg);color-scheme:dark}
+@media (prefers-reduced-motion:no-preference){
+  @view-transition{navigation:auto}
+  header.site{view-transition-name:site-header}
+  ::view-transition-old(root){animation:vt-out .18s ease both}
+  ::view-transition-new(root){animation:vt-in .3s ease both}
+  main,footer.site{animation:page-in .4s ease backwards}
+  .card,.stock-row{animation:page-in .4s ease backwards}
+}
+@keyframes vt-out{to{opacity:0}}
+@keyframes vt-in{from{opacity:0}}
+@keyframes page-in{from{opacity:0;transform:translateY(10px)}}
+
+/* ===== Atelier et commandes main propre ===== */
+.at-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;align-items:end;padding:12px 0;border-bottom:1px solid var(--line)}
+.at-row:last-child{border-bottom:0}
+.at-row>strong{align-self:center}
+.at-row input,.at-row select{width:100%;min-width:0}
+.at-scroll{overflow-x:auto}
+.verdict{font-weight:700;margin:8px 0}
+.verdict.yes{color:#b9f000}.verdict.no{color:#ff8a7a}.verdict.maybe{color:#ffd36b}
+.panel h3{margin-bottom:8px}
+.panel .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+[hidden]{display:none!important}

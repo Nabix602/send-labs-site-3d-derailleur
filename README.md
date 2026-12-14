@@ -33,3 +33,7 @@ Chaque `git push` sur `main` redéploie automatiquement sur Vercel.
 - **Paiement** : virement (instructions dans Admin > Livraison & promos) ; carte via Stripe (Edge Functions `create-checkout` + `stripe-webhook`, dossier `supabase/functions/`). Pour l'activer : secrets `STRIPE_SECRET_KEY` et `STRIPE_WEBHOOK_SECRET` dans Supabase, webhook Stripe vers `https://<projet>.supabase.co/functions/v1/stripe-webhook` (événement `checkout.session.completed`), puis cocher « Activer le paiement par carte » dans l'admin.
 - **QR « Ta surprise »** : chaque commande a un jeton ; `bordereau.html?o=<id>` imprime le bon de préparation avec le QR, `etiquette.html` imprime des cartes (admin).
 - **Admin** : tableau de bord (à encaisser / à expédier / stock bas / export CSV), commandes, produits, drop, livraison & promos, points ambassadeurs.
+
+## Atelier et commandes main propre
+- `atelier.html` (admin) : stock, bobines (`spools`), poids et matière des produits, faisabilité des commandes.
+- `main-propre.html` (lien à partager, sans compte ni paiement) : table `hand_orders`, fonctions `hand_catalog`, `submit_hand_order`, `make_hand_order`.

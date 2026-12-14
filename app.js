@@ -168,7 +168,7 @@
       drawer.innerHTML = '<button class="close" aria-label="Fermer le menu">×</button>' +
         '<a href="index.html">Accueil</a><a href="boutique.html">Boutique</a><a href="drop.html" id="drawer-drop" style="display:none;color:#5c8a00">Drop</a><a href="histoire.html">Notre histoire</a>' +
         '<a href="ambassadeurs.html">Ambassadeurs</a><a href="faq.html">FAQ</a><a href="contact.html">Contact</a>' +
-        '<a href="connexion.html" id="drawer-auth">Se connecter</a><a href="admin.html" id="drawer-admin" style="display:none">Administration</a>';
+        '<a href="connexion.html" id="drawer-auth">Se connecter</a><a href="admin.html" id="drawer-admin" style="display:none">Administration</a><a href="atelier.html" id="drawer-atelier" style="display:none">Atelier</a>';
       document.body.appendChild(scrim);
       document.body.appendChild(drawer);
       var toggle = function (open) { drawer.classList.toggle("open", open); scrim.classList.toggle("open", open); };
@@ -203,7 +203,7 @@
       if (d) { d.textContent = "Mon compte"; d.href = "compte.html"; }
       sb.from("profiles").select("role").eq("id", s.user.id).maybeSingle().then(function (p) {
         var adm = document.getElementById("drawer-admin");
-        if (adm && p.data && p.data.role === "admin") adm.style.display = "block";
+        if (adm && p.data && p.data.role === "admin") { adm.style.display = "block"; document.getElementById("drawer-atelier").style.display = "block"; }
       });
     });
   }
@@ -233,7 +233,7 @@
   }
 
   /* ---------- Verrouillage du site pendant l'attente d'un drop ---------- */
-  var OPEN_PAGES = ["connexion", "admin", "stock", "compte", "cgv", "mentions-legales", "confidentialite", "remboursement", "ta-surprise", "etiquette", "bordereau"];
+  var OPEN_PAGES = ["connexion", "admin", "stock", "compte", "cgv", "mentions-legales", "confidentialite", "remboursement", "ta-surprise", "etiquette", "bordereau", "atelier", "main-propre"];
   function pageName() { var m = location.pathname.match(/([^\/]+?)(\.html)?$/); return m ? m[1] : "index"; }
   function buildMarquee(el, items) {
     function group(hidden) {
@@ -286,11 +286,14 @@
   function applyLock() {
     var htmlEl = document.documentElement;
     var open = OPEN_PAGES.indexOf(pageName()) !== -1;
-    if (!open) {
+    var seen = false;
+    try { seen = sessionStorage.getItem("sl_open") === "1"; } catch (e) { /* ignoré */ }
+    if (!open && !seen) {
       htmlEl.classList.add("sl-checking");
       setTimeout(function () { htmlEl.classList.remove("sl-checking"); }, 4000);
     }
     loadDrop().then(function (d) {
+      try { sessionStorage.setItem("sl_open", d.locked ? "0" : "1"); } catch (e) { /* ignoré */ }
       if (!d.locked || open) { htmlEl.classList.remove("sl-checking"); return; }
       return sb.auth.getSession().then(function (r) {
         var s = r.data && r.data.session;
