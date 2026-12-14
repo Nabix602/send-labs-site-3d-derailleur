@@ -112,7 +112,7 @@
   function makeView(pool) {
     var real = spools.map(function (s) { return { key: key(s.material, s.color), left: Number(s.grams_left) }; });
     var groups = groupsOf();
-    var intro = '<p class="hint">Le gros chiffre = combien tu peux encore imprimer de ce produit, <b>une fois les commandes en cours servies</b>.</p>';
+    var intro = '<p class="hint">Le gros chiffre = combien de pièces tu peux encore imprimer avec le filament qui reste, <b>une fois les commandes en cours servies</b>.</p>';
     return intro + '<div class="make">' + products.filter(function (p) { return p.status !== "draft"; }).map(function (p) {
       var head = '<div class="make-head">' + thumb(p) + "<div><h3>" + esc(p.name) + "</h3><p>" +
         (p.print_grams ? g(p.print_grams) : "poids ?") + " · " + (p.print_minutes ? duration(p.print_minutes) : "temps ?") + " · " + esc(p.print_material || "matière ?") + "</p></div></div>";
@@ -127,13 +127,19 @@
         var rows = colors.map(function (c) { return { label: c, free: count(pool, p, c), all: count(real, p, c) }; });
         var total = rows.reduce(function (n, x) { return n + x.free; }, 0), all = rows.reduce(function (n, x) { return n + x.all; }, 0);
         var missing = wanted.filter(function (m, i) { return wanted.indexOf(m) === i && !groups.some(function (x) { return x.material === m; }); });
-        body = '<div class="big-num ' + (total ? "yes" : "no") + '"><b>' + total + "</b><span>à imprimer" + (all !== total ? " (" + all + " sans les commandes)" : "") + "</span></div>" +
-          (rows.length ? '<div class="chips">' + rows.map(function (x) { return "<span>" + esc(x.label) + " <b>" + x.free + "</b></span>"; }).join("") + "</div>" : "") +
+        body = '<div class="big-num ' + (total ? "yes" : "no") + '"><b>' + total + "</b><span>" + (total > 1 ? "pièces possibles" : "pièce possible") + (rows.length === 1 ? " en " + esc(rows[0].label) : "") + (all !== total ? " (" + all + " sans les commandes)" : "") + "</span></div>" +
+          (rows.length ? '<p class="why">' + filamentLeft(wanted) + "</p>" : "") +
+          (rows.length > 1 ? '<div class="chips">' + rows.map(function (x) { return "<span>" + esc(x.label) + " <b>" + x.free + "</b></span>"; }).join("") + "</div>" : "") +
           (missing.length ? '<p class="verdict no">Aucune bobine de ' + esc(missing.join(" ni de ")) + '.</p><button class="btn small ghost" data-tab="spools">Ajouter une bobine</button>' : "");
       }
       if (p.material_note) body += '<p class="why">' + esc(p.material_note) + "</p>";
       return '<div class="panel">' + head + body + stock + "</div>";
     }).join("") + "</div>";
+  }
+
+  function filamentLeft(wanted) {
+    return "Il te reste " + spools.filter(function (s) { return wanted.indexOf(s.material.toUpperCase()) !== -1; })
+      .map(function (s) { return esc(g(s.grams_left) + " de " + s.material + " " + s.color); }).join(", ") + ".";
   }
 
   function spoolsView() {
