@@ -3,13 +3,19 @@
   var S = window.SLapp, sb = S.sb, esc = S.esc, money = S.money;
   var root = document.getElementById("atelier");
   var products = [], spools = [], orders = [], flashMsg = null;
-  var MATERIALS = ["PLA", "TPU", "PETG", "ABS", "ASA"];
+  var MATERIALS = ["PLA", "PLA-CF", "TPU", "PETG", "ABS", "ASA"];
   var DONE = { made: "Prête", delivered: "Remise", cancelled: "Annulée" };
 
   function notice(msg, cls) { return '<div class="' + (cls || "notice") + '">' + esc(msg) + "</div>"; }
   function key(material, color) { return String(material || "").trim().toUpperCase() + "|" + String(color || "").trim().toLowerCase(); }
   function byId(list, id) { return list.filter(function (x) { return x.id === id; })[0]; }
   function g(n) { return Math.round(n) + " g"; }
+  function duration(min) { var m = min % 60; return Math.floor(min / 60) + " h " + (m < 10 ? "0" : "") + m; }
+  function printTime(o) {
+    var total = 0, unknown = false;
+    o.items.forEach(function (it) { var p = byId(products, it.product_id); if (p && p.print_minutes) total += p.print_minutes * it.qty; else unknown = true; });
+    return total ? "Temps d'impression : " + duration(total) + (unknown ? " (sans les articles au temps inconnu)" : "") : "";
+  }
 
   /* Une pièce s'imprime sur une seule bobine : on prend la plus entamée qui suffit */
   function take(pool, k, grams) {
@@ -63,7 +69,7 @@
     return '<div class="panel"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><strong>' + esc(o.friend_name) + " · " + money(o.total_cents) + "</strong><span>" +
       esc(S.dateFr(o.created_at)) + (DONE[o.status] ? " · " + DONE[o.status] : "") + "</span></div><p>" + lines + "</p>" +
       (o.note ? '<p style="color:var(--muted)">Note : ' + esc(o.note) + "</p>" : "") +
-      (v ? '<p class="verdict ' + v.cls + '">' + esc(v.txt) + "</p>" : "") + '<div class="actions">' + actions + "</div></div>";
+      (v ? '<p class="verdict ' + v.cls + '">' + esc(v.txt) + "</p>" + (printTime(o) ? "<p>⏱️ " + printTime(o) + "</p>" : "") : "") + '<div class="actions">' + actions + "</div></div>";
   }
 
   function render() {
@@ -101,7 +107,7 @@
         var all = capacity(real, x.k, p.print_grams), free = capacity(c.pool, x.k, p.print_grams);
         return esc(x.label) + " : <strong>" + all + "</strong>" + (free !== all ? " (" + free + " après les commandes)" : "");
       });
-      rows.push("<tr><td>" + esc(p.name) + "</td><td>" + (cells.join("<br>") || "Aucune bobine " + esc(p.print_material)) + "</td></tr>");
+      rows.push("<tr><td>" + esc(p.name) + (p.print_minutes ? "<br><small>" + duration(p.print_minutes) + " la pièce</small>" : "") + "</td><td>" + (cells.join("<br>") || "Aucune bobine " + esc(p.print_material)) + "</td></tr>");
     });
     h += '<div class="panel"><h3>Ce que je peux fabriquer</h3>' + (rows.length ? '<div class="at-scroll"><table><tr><th>Produit</th><th>Nombre possible (si tu n\'imprimes que celui-là)</th></tr>' + rows.join("") + "</table></div>" : "<p>Ajoute le poids des produits ci-dessous.</p>") + "</div>";
 
@@ -109,6 +115,7 @@
       return '<div class="at-row" data-product="' + esc(p.id) + '"><strong>' + esc(p.name) + "</strong>" +
         '<label>En stock<input data-f="stock" type="number" min="0" inputmode="numeric" value="' + (p.stock == null ? "" : esc(p.stock)) + '" placeholder="non suivi"></label>' +
         '<label>Poids (g)<input data-f="print_grams" type="number" min="1" step="any" inputmode="decimal" value="' + (p.print_grams == null ? "" : esc(p.print_grams)) + '"></label>' +
+        '<label>Temps (min)<input data-f="print_minutes" type="number" min="1" inputmode="numeric" value="' + (p.print_minutes == null ? "" : esc(p.print_minutes)) + '"></label>' +
         '<label>Matière<select data-f="print_material"><option value="">?</option>' + MATERIALS.map(function (m) { return "<option" + (m === p.print_material ? " selected" : "") + ">" + m + "</option>"; }).join("") + "</select></label></div>";
     }).join("") + "</div>";
 
@@ -118,7 +125,7 @@
 
   function load() {
     return Promise.all([
-      sb.from("products").select("id,name,stock,print_grams,print_material,status").eq("kind", "product").order("sort_order"),
+      sb.from("products").select("id,name,stock,print_grams,print_material,print_minutes,status").eq("kind", "product").order("sort_order"),
       sb.from("spools").select("*").order("created_at"),
       sb.from("hand_orders").select("*").order("created_at", { ascending: false }).limit(200)
     ]).then(function (r) {
@@ -159,7 +166,7 @@
         sb.from("spools").update({ grams_left: Number(v) }).eq("id", spool.getAttribute("data-spool")).then(after("Bobine mise à jour."));
       } else if (prod) {
         var f = e.target.getAttribute("data-f"), patch = {};
-        patch[f] = v === "" ? null : f === "print_material" ? v : f === "stock" ? Math.max(0, parseInt(v, 10)) : Number(v);
+        patch[f] = v === "" ? null : f === "print_material" ? v : f === "stock" ? Math.max(0, parseInt(v, 10)) : f === "print_minutes" ? Math.round(Number(v)) : Number(v);
         sb.from("products").update(patch).eq("id", prod.getAttribute("data-product")).then(after("Produit enregistré."));
       }
     });
