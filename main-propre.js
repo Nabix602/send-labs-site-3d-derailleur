@@ -1,77 +1,94 @@
-/* Commande main propre : sans compte ni paiement en ligne */
+/* Commande main propre : la boutique avec photos, sans compte ni paiement en ligne */
 (function () {
   var S = window.SLapp, sb = S.sb, esc = S.esc, money = S.money;
   var root = document.getElementById("hand");
-  var data = null;
+  var data = null, cart = [], form = { name: "", note: "" };
 
+  function byId(id) { return data.products.filter(function (p) { return p.id === id; })[0]; }
   function colorsFor(material) {
     var list = data.colors.filter(function (c) { return !material || c.material === material.toUpperCase(); }).map(function (c) { return c.color; });
-    return list.filter(function (c, i) { return list.indexOf(c) === i; }).sort();
+    list = list.filter(function (c, i) { return list.indexOf(c) === i; }).sort();
+    return list.length ? list : ["Noir", "Blanc"];
   }
 
-  function lineHtml() {
-    return '<div class="at-row" data-line>' +
-      '<label>Produit<select data-product>' + data.products.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + " · " + money(p.price_cents) + "</option>"; }).join("") + "</select></label>" +
-      '<label>Couleur<select data-color></select></label>' +
-      '<label data-other-box hidden>Quelle couleur ?<input data-other maxlength="30"></label>' +
-      '<label>Quantité<input data-qty type="number" min="1" max="20" value="1" inputmode="numeric"></label>' +
-      '<button type="button" class="btn small ghost" data-remove>Retirer</button></div>';
+  function cardHtml(p) {
+    var photos = [p.image_url].concat(p.gallery || []).map(S.safeUrl).filter(Boolean);
+    var soon = p.status !== "published";
+    var was = p.compare_price_cents > p.price_cents ? '<span class="was">' + money(p.compare_price_cents) + "</span> " : "";
+    return '<article class="card" data-card="' + esc(p.id) + '"><div class="img">' +
+      (photos[0] ? '<img data-main src="' + esc(photos[0]) + '" alt="' + esc(p.name) + '" loading="lazy">' : '<img class="fallback" src="logo.png" alt="">') + "</div>" +
+      '<div class="body">' + (soon ? '<span class="badge">Bientôt disponible</span>' : "") +
+      (photos.length > 1 ? '<div class="thumbs2">' + photos.map(function (u, i) { return '<button type="button" data-photo="' + esc(u) + '" class="' + (i ? "" : "on") + '" aria-label="Photo ' + (i + 1) + '"><img src="' + esc(u) + '" alt="" loading="lazy"></button>'; }).join("") + "</div>" : "") +
+      "<h3>" + esc(p.name) + "</h3>" + (p.tagline ? "<p>" + esc(p.tagline) + "</p>" : "") +
+      (p.description ? '<details class="desc"><summary>Voir les détails</summary><p>' + esc(p.description).replace(/\n/g, "<br>") + "</p></details>" : "") +
+      '<p class="price">' + was + "<strong>" + money(p.price_cents) + "</strong></p>" +
+      (soon ? "" : '<div class="chips" role="group" aria-label="Couleur">' + colorsFor(p.material).map(function (c, i) { return '<button type="button" data-color="' + esc(c) + '" class="' + (i ? "" : "on") + '">' + esc(c) + "</button>"; }).join("") +
+        '<button type="button" data-color="">Autre…</button></div>' +
+        '<input data-other maxlength="30" placeholder="Quelle couleur ?" aria-label="Autre couleur" hidden>' +
+        '<button type="button" class="btn small" data-order="' + esc(p.id) + '">Ajouter à ma commande</button>') +
+      "</div></article>";
   }
-  function product(line) {
-    var id = line.querySelector("[data-product]").value;
-    return data.products.filter(function (p) { return p.id === id; })[0];
+
+  function renderCart() {
+    var box = root.querySelector("#recap"), bar = root.querySelector("#bar");
+    var total = cart.reduce(function (n, i) { return n + byId(i.id).price_cents * i.qty; }, 0);
+    var count = cart.reduce(function (n, i) { return n + i.qty; }, 0);
+    bar.hidden = !count;
+    bar.innerHTML = "<span>" + count + (count > 1 ? " articles" : " article") + " · <strong>" + money(total) + '</strong></span><button type="button" class="btn small" data-go>Terminer ↓</button>';
+    box.innerHTML = cart.length ? cart.map(function (i, n) {
+      return '<div class="recap-line"><span><strong>' + esc(byId(i.id).name) + "</strong><br>" + esc(i.color) + " · " + money(byId(i.id).price_cents * i.qty) + '</span><span class="qty">' +
+        '<button type="button" data-qty="-1" data-n="' + n + '" aria-label="Retirer 1">−</button><b>' + i.qty + '</b><button type="button" data-qty="1" data-n="' + n + '" aria-label="Ajouter 1">+</button></span></div>';
+    }).join("") + '<p class="recap-total">À payer en main propre : <strong>' + money(total) + "</strong></p>" : '<p style="color:var(--muted)">Choisis un produit au-dessus.</p>';
   }
-  function fillColors(line) {
-    var sel = line.querySelector("[data-color]");
-    sel.innerHTML = colorsFor(product(line).material).map(function (c) { return "<option>" + esc(c) + "</option>"; }).join("") + '<option value="">Autre couleur…</option>';
-    line.querySelector("[data-other-box]").hidden = sel.value !== "";
-  }
-  function total() {
-    var t = 0;
-    root.querySelectorAll("[data-line]").forEach(function (l) { t += product(l).price_cents * (parseInt(l.querySelector("[data-qty]").value, 10) || 0); });
-    root.querySelector("#hand-total").textContent = money(t);
-  }
-  function addLine() {
-    var box = root.querySelector("#lines");
-    box.insertAdjacentHTML("beforeend", lineHtml());
-    fillColors(box.lastElementChild);
-    total();
-  }
+
   function render() {
-    root.innerHTML = '<form id="hand-form"><div class="panel"><label>Ton prénom<input name="name" required maxlength="60"></label></div>' +
-      '<div class="panel"><div id="lines"></div><button type="button" class="btn small ghost" id="add-line" style="margin-top:12px">+ Ajouter un article</button></div>' +
-      '<div class="panel"><label>Un détail à préciser ? (vélo, modèle…)<textarea name="note" maxlength="400" rows="3"></textarea></label>' +
-      '<p style="margin-top:12px">Total à payer en main propre : <strong id="hand-total"></strong></p></div>' +
-      '<div id="hand-msg"></div><button class="btn" type="submit">Envoyer ma commande</button></form>';
-    addLine();
+    root.innerHTML = '<div class="grid">' + data.products.map(cardHtml).join("") + "</div>" +
+      '<form class="panel" id="hand-form"><h3>Ma commande</h3><div id="recap"></div>' +
+      '<label>Ton prénom<input name="name" required maxlength="60" value="' + esc(form.name) + '"></label>' +
+      '<label>Un détail à préciser ? (vélo, modèle…)<textarea name="note" maxlength="400" rows="2">' + esc(form.note) + "</textarea></label>" +
+      '<div id="hand-msg"></div><button class="btn" type="submit">Envoyer ma commande</button></form><div class="order-bar" id="bar" hidden></div>';
+    renderCart();
   }
   function msg(t) { root.querySelector("#hand-msg").innerHTML = '<div class="notice">' + esc(t) + "</div>"; }
 
   root.addEventListener("click", function (e) {
-    if (e.target.id === "add-line") { if (root.querySelectorAll("[data-line]").length < 20) addLine(); }
-    else if (e.target.matches("[data-remove]")) {
-      if (root.querySelectorAll("[data-line]").length > 1) { e.target.closest("[data-line]").remove(); total(); }
-    } else if (e.target.id === "again") render();
+    var b = e.target.closest("button");
+    if (!b) return;
+    var card = b.closest("[data-card]");
+    if (b.hasAttribute("data-photo")) {
+      card.querySelector("[data-main]").src = b.getAttribute("data-photo");
+      card.querySelectorAll("[data-photo]").forEach(function (x) { x.classList.toggle("on", x === b); });
+    } else if (b.hasAttribute("data-color")) {
+      card.querySelectorAll("[data-color]").forEach(function (x) { x.classList.toggle("on", x === b); });
+      card.querySelector("[data-other]").hidden = b.getAttribute("data-color") !== "";
+    } else if (b.hasAttribute("data-order")) {
+      var other = card.querySelector("[data-other]");
+      var color = card.querySelector("[data-color].on").getAttribute("data-color") || other.value.trim();
+      if (!color) { other.focus(); return; }
+      var id = b.getAttribute("data-order"), line = cart.filter(function (i) { return i.id === id && i.color === color; })[0];
+      if (line) line.qty = Math.min(20, line.qty + 1);
+      else if (cart.length < 20) cart.push({ id: id, color: color, qty: 1 });
+      renderCart();
+      b.textContent = "Ajouté ✓";
+      setTimeout(function () { b.textContent = "Ajouter à ma commande"; }, 1200);
+    } else if (b.hasAttribute("data-qty")) {
+      var n = +b.getAttribute("data-n");
+      cart[n].qty = Math.min(20, cart[n].qty + +b.getAttribute("data-qty"));
+      if (cart[n].qty < 1) cart.splice(n, 1);
+      renderCart();
+    } else if (b.hasAttribute("data-go")) root.querySelector("#hand-form").scrollIntoView({ behavior: "smooth" });
+    else if (b.id === "again") { cart = []; form.note = ""; render(); }
   });
-  root.addEventListener("change", function (e) {
-    var line = e.target.closest("[data-line]");
-    if (!line) return;
-    if (e.target.matches("[data-product]")) fillColors(line);
-    if (e.target.matches("[data-color]")) line.querySelector("[data-other-box]").hidden = e.target.value !== "";
-    total();
-  });
-  root.addEventListener("input", function (e) { if (e.target.matches("[data-qty]")) total(); });
+  root.addEventListener("input", function (e) { if (e.target.name === "name" || e.target.name === "note") form[e.target.name] = e.target.value; });
   root.addEventListener("submit", function (e) {
     e.preventDefault();
-    var f = e.target, btn = f.querySelector("button[type=submit]");
-    var items = Array.prototype.map.call(f.querySelectorAll("[data-line]"), function (l) {
-      return { product_id: product(l).id, qty: parseInt(l.querySelector("[data-qty]").value, 10) || 0, color: l.querySelector("[data-color]").value || l.querySelector("[data-other]").value.trim() };
-    });
-    if (items.some(function (i) { return !i.color; })) return msg("Précise la couleur que tu veux.");
+    if (!cart.length) return msg("Ajoute au moins un produit.");
+    var btn = e.target.querySelector("button[type=submit]");
     btn.disabled = true;
-    sb.rpc("submit_hand_order", { p_name: f.elements.name.value, p_items: items, p_note: f.elements.note.value }).then(function (r) {
+    sb.rpc("submit_hand_order", { p_name: form.name, p_items: cart.map(function (i) { return { product_id: i.id, qty: i.qty, color: i.color }; }), p_note: form.note }).then(function (r) {
       if (r.error) { btn.disabled = false; return msg(r.error.message || "Envoi impossible."); }
       root.innerHTML = '<div class="ok">C\'est envoyé ! On te dit quand c\'est prêt, tu paies à la remise.</div><p style="text-align:center"><button class="btn ghost small" id="again">Nouvelle commande</button></p>';
+      window.scrollTo(0, 0);
     });
   });
 

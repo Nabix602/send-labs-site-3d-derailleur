@@ -72,66 +72,102 @@
       (v ? '<p class="verdict ' + v.cls + '">' + esc(v.txt) + "</p>" + (printTime(o) ? "<p>⏱️ " + printTime(o) + "</p>" : "") : "") + '<div class="actions">' + actions + "</div></div>";
   }
 
-  function render() {
-    var c = check();
+  var tab = "make";
+
+  function thumb(p) {
+    var u = S.safeUrl(p.image_url);
+    return u ? '<img src="' + esc(u) + '" alt="">' : '<div class="ph">' + esc(p.name.charAt(0)) + "</div>";
+  }
+  function groupsOf() {
+    var list = [], seen = {};
+    spools.forEach(function (s) {
+      var k = key(s.material, s.color);
+      if (!seen[k]) { seen[k] = 1; list.push({ k: k, material: s.material.toUpperCase(), label: s.color }); }
+    });
+    return list;
+  }
+
+  /* Onglet « Fabriquer » : une carte par produit, un gros chiffre */
+  function makeView(pool) {
+    var real = spools.map(function (s) { return { key: key(s.material, s.color), left: Number(s.grams_left) }; });
+    var groups = groupsOf();
+    var intro = '<p class="hint">Le gros chiffre = combien tu peux encore imprimer de ce produit, <b>une fois les commandes en cours servies</b>.</p>';
+    return intro + '<div class="make">' + products.filter(function (p) { return p.status !== "draft"; }).map(function (p) {
+      var head = '<div class="make-head">' + thumb(p) + "<div><h3>" + esc(p.name) + "</h3><p>" +
+        (p.print_grams ? g(p.print_grams) : "poids ?") + " · " + (p.print_minutes ? duration(p.print_minutes) : "temps ?") + " · " + esc(p.print_material || "matière ?") + "</p></div></div>";
+      var stock = '<p class="make-stock">' + (p.stock == null ? "Stock non suivi" : "<b>" + p.stock + "</b> déjà en stock") + "</p>";
+      var body;
+      if (!p.print_grams || !p.print_material) {
+        body = '<p class="verdict maybe">Il manque ' + (!p.print_grams ? "le poids" : "la matière") + '.</p><button class="btn small ghost" data-tab="products">Compléter</button>';
+      } else {
+        var mine = groups.filter(function (x) { return x.material === p.print_material.toUpperCase(); });
+        var total = mine.reduce(function (n, x) { return n + capacity(pool, x.k, p.print_grams); }, 0);
+        var all = mine.reduce(function (n, x) { return n + capacity(real, x.k, p.print_grams); }, 0);
+        body = '<div class="big-num ' + (total ? "yes" : "no") + '"><b>' + total + "</b><span>à imprimer" + (all !== total ? " (" + all + " sans les commandes)" : "") + "</span></div>" +
+          (mine.length ? '<div class="chips">' + mine.map(function (x) { return "<span>" + esc(x.label) + " <b>" + capacity(pool, x.k, p.print_grams) + "</b></span>"; }).join("") + "</div>"
+            : '<p class="verdict no">Aucune bobine de ' + esc(p.print_material) + '.</p><button class="btn small ghost" data-tab="spools">Ajouter une bobine</button>');
+      }
+      return '<div class="panel">' + head + body + stock + "</div>";
+    }).join("") + "</div>";
+  }
+
+  function spoolsView() {
+    return '<p class="hint">Les commandes marquées « Imprimée » se retirent toutes seules. Pour le reste, note les grammes utilisés.</p><div class="make">' + spools.map(function (s) {
+      var left = Number(s.grams_left), base = Number(s.grams_initial), pct = Math.min(100, Math.round(left / base * 100));
+      return '<div class="panel" data-spool="' + esc(s.id) + '"><h3>' + esc(s.color) + " <small>" + esc(s.material) + "</small></h3>" +
+        '<div class="big-num ' + (pct > 20 ? "yes" : "no") + '"><b>' + g(left) + "</b><span>sur " + g(base) + "</span></div>" +
+        '<div class="gauge"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="use"><input data-used type="number" min="0" step="any" inputmode="decimal" placeholder="Grammes utilisés" aria-label="Grammes utilisés"><button class="btn small" data-act="use" data-id="' + esc(s.id) + '">Retirer</button></div>' +
+        '<details class="desc"><summary>Corriger ou supprimer</summary><div class="at-row">' +
+        '<label>Restant (g)<input data-f="grams_left" type="number" min="0" max="20000" step="any" value="' + esc(s.grams_left) + '"></label>' +
+        '<label>De base (g)<input data-f="grams_initial" type="number" min="1" max="20000" step="any" value="' + esc(s.grams_initial) + '"></label>' +
+        '<button class="btn small ghost" data-act="del-spool" data-id="' + esc(s.id) + '">Supprimer</button></div></details></div>';
+    }).join("") + "</div>" +
+      '<form id="spool-form" class="panel"><h3>+ Nouvelle bobine</h3><div class="at-row"><label>Matière<select name="material">' + MATERIALS.map(function (m) { return "<option>" + m + "</option>"; }).join("") + "</select></label>" +
+      '<label>Couleur<input name="color" required maxlength="30" placeholder="Noir"></label>' +
+      '<label>Poids de base (g)<input name="base" type="number" required min="1" max="20000" step="any" value="1000" inputmode="decimal"></label>' +
+      '<label>Il reste (g)<input name="grams" type="number" min="0" max="20000" step="any" placeholder="si entamée" inputmode="decimal"></label></div>' +
+      '<button class="btn small" type="submit">Ajouter la bobine</button></form>';
+  }
+
+  function productsView() {
+    function field(p, f, label, attrs) { return "<label>" + label + '<input data-f="' + f + '" type="number" ' + attrs + ' value="' + (p[f] == null ? "" : esc(p[f])) + '"></label>'; }
+    return '<p class="hint">Stock = pièces déjà imprimées. Poids et temps : ceux affichés par Bambu Studio pour une pièce.</p>' + products.map(function (p) {
+      return '<div class="panel" data-product="' + esc(p.id) + '"><div class="make-head">' + thumb(p) + "<div><h3>" + esc(p.name) + '</h3></div></div><div class="at-row">' +
+        field(p, "stock", "En stock", 'min="0" inputmode="numeric" placeholder="non suivi"') +
+        field(p, "print_grams", "Poids (g)", 'min="1" step="any" inputmode="decimal"') +
+        field(p, "print_minutes", "Temps (min)", 'min="1" inputmode="numeric"') +
+        '<label>Matière<select data-f="print_material"><option value="">?</option>' + MATERIALS.map(function (m) { return "<option" + (m === p.print_material ? " selected" : "") + ">" + m + "</option>"; }).join("") + "</select></label></div></div>";
+    }).join("");
+  }
+
+  function ordersView(c) {
     var open = orders.filter(function (o) { return o.status === "new" || o.status === "made"; });
     var done = orders.filter(function (o) { return o.status === "delivered" || o.status === "cancelled"; });
+    return '<div class="panel"><h3>Le lien pour tes potes</h3><p class="hint">Ils commandent sans compte et sans payer.</p>' +
+      '<div class="actions"><button class="btn small" data-act="copy">Copier le lien</button><a class="btn small ghost" href="main-propre.html">Voir la page</a></div></div>' +
+      (open.length ? open.map(function (o) { return orderHtml(o, c.orders[o.id]); }).join("") : notice("Aucune commande en cours.")) +
+      (done.length ? "<details><summary>Commandes terminées (" + done.length + ")</summary>" + done.map(function (o) { return orderHtml(o); }).join("") + "</details>" : "");
+  }
+
+  function render() {
+    var c = check();
+    var waiting = orders.filter(function (o) { return o.status === "new" || o.status === "made"; }).length;
     var toGet = orders.filter(function (o) { return o.status === "made"; }).reduce(function (n, o) { return n + o.total_cents; }, 0);
     var got = orders.filter(function (o) { return o.paid; }).reduce(function (n, o) { return n + o.total_cents; }, 0);
     function kpi(v, l) { return '<div class="kpi"><b>' + v + "</b><span>" + l + "</span></div>"; }
-    var h = '<div id="flash">' + (flashMsg ? notice(flashMsg[0], flashMsg[1] ? "ok" : "notice") : "") + "</div>";
-    h += '<div class="kpis">' + kpi(open.length, "Commandes en cours") + kpi(money(toGet), "À encaisser") + kpi(money(got), "Encaissé en main propre") +
-      kpi(g(spools.reduce(function (n, s) { return n + Number(s.grams_left); }, 0)), "Filament restant") + "</div>";
-
-    h += '<div class="panel"><h3>Commandes main propre</h3><p style="color:var(--muted)">Envoie ce lien à tes potes : ils commandent sans compte et sans payer.</p>' +
-      '<div class="actions"><button class="btn small" data-act="copy">Copier le lien</button><a class="btn small ghost" href="main-propre.html">Ouvrir la page</a></div></div>';
-    h += open.length ? open.map(function (o) { return orderHtml(o, c.orders[o.id]); }).join("") : notice("Aucune commande en cours.");
-
-    h += '<div class="panel"><h3>Mes bobines</h3><p style="color:var(--muted)">Les commandes marquées « Imprimée » se retirent toutes seules. Pour le reste (tests, ratés, stock), note les grammes utilisés ici.</p>' + spools.map(function (s) {
-      var left = Number(s.grams_left), base = Number(s.grams_initial), pct = Math.min(100, Math.round(left / base * 100));
-      return '<div class="spool" data-spool="' + esc(s.id) + '"><p><strong>' + esc(s.material) + " " + esc(s.color) + "</strong> · il reste <strong>" + g(left) + "</strong> sur " + g(base) + " (" + pct + ' %)</p>' +
-        '<div class="gauge"><i style="width:' + pct + '%"></i></div>' +
-        '<div class="at-row"><label>Grammes utilisés<input data-used type="number" min="0" step="any" inputmode="decimal" placeholder="ex. 32"></label>' +
-        '<button class="btn small" data-act="use" data-id="' + esc(s.id) + '">Retirer</button>' +
-        '<label>Poids restant (g)<input data-f="grams_left" type="number" min="0" max="20000" step="any" inputmode="decimal" value="' + esc(s.grams_left) + '"></label>' +
-        '<label>Poids de base (g)<input data-f="grams_initial" type="number" min="1" max="20000" step="any" inputmode="decimal" value="' + esc(s.grams_initial) + '"></label>' +
-        '<button class="btn small ghost" data-act="del-spool" data-id="' + esc(s.id) + '">Supprimer</button></div></div>';
-    }).join("") +
-      '<form id="spool-form" class="at-row"><label>Matière<select name="material">' + MATERIALS.map(function (m) { return "<option>" + m + "</option>"; }).join("") + "</select></label>" +
-      '<label>Couleur<input name="color" required maxlength="30" placeholder="Noir"></label>' +
-      '<label>Poids de base (g)<input name="base" type="number" required min="1" max="20000" step="any" value="1000" inputmode="decimal"></label>' +
-      '<label>Il reste (g)<input name="grams" type="number" min="0" max="20000" step="any" placeholder="si entamée" inputmode="decimal"></label>' +
-      '<button class="btn small" type="submit">Ajouter la bobine</button></form></div>';
-
-    var groups = [], seen = {};
-    spools.forEach(function (s) { var k = key(s.material, s.color); if (!seen[k]) { seen[k] = 1; groups.push({ k: k, material: s.material.toUpperCase(), label: s.material + " " + s.color }); } });
-    var real = spools.map(function (s) { return { key: key(s.material, s.color), left: Number(s.grams_left) }; });
-    var rows = [];
-    products.forEach(function (p) {
-      if (!p.print_grams || !p.print_material) return;
-      var cells = groups.filter(function (x) { return x.material === p.print_material.toUpperCase(); }).map(function (x) {
-        var all = capacity(real, x.k, p.print_grams), free = capacity(c.pool, x.k, p.print_grams);
-        return esc(x.label) + " : <strong>" + all + "</strong>" + (free !== all ? " (" + free + " après les commandes)" : "");
-      });
-      rows.push("<tr><td>" + esc(p.name) + (p.print_minutes ? "<br><small>" + duration(p.print_minutes) + " la pièce</small>" : "") + "</td><td>" + (cells.join("<br>") || "Aucune bobine " + esc(p.print_material)) + "</td></tr>");
-    });
-    h += '<div class="panel"><h3>Ce que je peux fabriquer</h3>' + (rows.length ? '<div class="at-scroll"><table><tr><th>Produit</th><th>Nombre possible (si tu n\'imprimes que celui-là)</th></tr>' + rows.join("") + "</table></div>" : "<p>Ajoute le poids des produits ci-dessous.</p>") + "</div>";
-
-    h += '<div class="panel"><h3>Mes produits</h3><p style="color:var(--muted)">Stock = pièces déjà imprimées. Poids = grammes affichés par Bambu Studio pour une pièce (supports compris).</p>' + products.map(function (p) {
-      return '<div class="at-row" data-product="' + esc(p.id) + '"><strong>' + esc(p.name) + "</strong>" +
-        '<label>En stock<input data-f="stock" type="number" min="0" inputmode="numeric" value="' + (p.stock == null ? "" : esc(p.stock)) + '" placeholder="non suivi"></label>' +
-        '<label>Poids (g)<input data-f="print_grams" type="number" min="1" step="any" inputmode="decimal" value="' + (p.print_grams == null ? "" : esc(p.print_grams)) + '"></label>' +
-        '<label>Temps (min)<input data-f="print_minutes" type="number" min="1" inputmode="numeric" value="' + (p.print_minutes == null ? "" : esc(p.print_minutes)) + '"></label>' +
-        '<label>Matière<select data-f="print_material"><option value="">?</option>' + MATERIALS.map(function (m) { return "<option" + (m === p.print_material ? " selected" : "") + ">" + m + "</option>"; }).join("") + "</select></label></div>";
-    }).join("") + "</div>";
-
-    if (done.length) h += "<details><summary>Commandes terminées (" + done.length + ")</summary>" + done.map(function (o) { return orderHtml(o); }).join("") + "</details>";
+    var names = { make: "🖨️ Fabriquer", orders: "📦 Commandes" + (waiting ? " (" + waiting + ")" : ""), spools: "🧵 Bobines", products: "⚙️ Produits" };
+    var h = '<div class="kpis four">' + kpi(waiting, "commandes en cours") + kpi(money(toGet), "à encaisser") + kpi(money(got), "encaissé") +
+      kpi(g(spools.reduce(function (n, s) { return n + Number(s.grams_left); }, 0)), "de filament") + "</div>";
+    h += '<div class="tabs">' + Object.keys(names).map(function (k) { return '<button data-tab="' + k + '" class="' + (k === tab ? "on" : "") + '">' + names[k] + "</button>"; }).join("") + "</div>";
+    h += '<div id="flash">' + (flashMsg ? notice(flashMsg[0], flashMsg[1] ? "ok" : "notice") : "") + "</div>";
+    h += tab === "make" ? makeView(c.pool) : tab === "orders" ? ordersView(c) : tab === "spools" ? spoolsView() : productsView();
     root.innerHTML = h;
   }
 
   function load() {
     return Promise.all([
-      sb.from("products").select("id,name,stock,print_grams,print_material,print_minutes,status").eq("kind", "product").order("sort_order"),
+      sb.from("products").select("id,name,stock,print_grams,print_material,print_minutes,status,image_url").eq("kind", "product").order("sort_order"),
       sb.from("spools").select("*").order("created_at"),
       sb.from("hand_orders").select("*").order("created_at", { ascending: false }).limit(200)
     ]).then(function (r) {
@@ -149,6 +185,8 @@
 
   function bind() {
     root.addEventListener("click", function (e) {
+      var t = e.target.closest("[data-tab]");
+      if (t) { tab = t.getAttribute("data-tab"); flashMsg = null; render(); return; }
       var b = e.target.closest("[data-act]");
       if (!b) return;
       var act = b.getAttribute("data-act"), id = b.getAttribute("data-id");
