@@ -3,7 +3,7 @@
   var S = window.SLapp, sb = S.sb, esc = S.esc, money = S.money;
   var root = document.getElementById("admin"), onChange = function () {};
   var products = [], spools = [], orders = [], flashMsg = null;
-  var MATERIALS = ["PLA", "PLA-CF", "TPU", "PETG", "ABS", "ASA"];
+  var MATERIALS = ["PLA", "PLA-CF", "TPU", "PETG", "PETG-CF", "ABS", "ASA"];
   var DONE = { made: "Prête", delivered: "Remise", cancelled: "Annulée" };
 
   function notice(msg, cls) { return '<div class="' + (cls || "notice") + '">' + esc(msg) + "</div>"; }
@@ -26,6 +26,28 @@
   }
   function copy(pool) { return pool.map(function (s) { return { key: s.key, left: s.left }; }); }
 
+  /* Un pack se compose de plusieurs pièces, chacune avec sa matière */
+  function parts(p) {
+    if (!p.components || !p.components.length) return [p];
+    return products.filter(function (x) { return p.components.indexOf(x.slug) !== -1; });
+  }
+  function ready(p) { var l = parts(p); return l.length && l.every(function (x) { return x.print_grams && x.print_material; }); }
+  function fillPacks() {
+    products.forEach(function (p) {
+      if (!p.components || !p.components.length) return;
+      var l = parts(p);
+      p.print_grams = l.every(function (x) { return x.print_grams; }) ? l.reduce(function (n, x) { return n + Number(x.print_grams); }, 0) : null;
+      p.print_minutes = l.every(function (x) { return x.print_minutes; }) ? l.reduce(function (n, x) { return n + x.print_minutes; }, 0) : null;
+      p.print_material = l.map(function (x) { return x.print_material || "?"; }).join(" + ");
+    });
+  }
+  /* Nombre d'exemplaires imprimables dans une couleur, avec les bobines du moment */
+  function count(pool, p, color) {
+    var trial = copy(pool), n = 0;
+    while (n < 999 && parts(p).every(function (x) { return take(trial, key(x.print_material, color), Number(x.print_grams)); })) n++;
+    return n;
+  }
+
   /* Commandes en attente, de la plus ancienne à la plus récente : chacune réserve son filament */
   function check() {
     var pool = spools.map(function (s) { return { key: key(s.material, s.color), left: Number(s.grams_left) }; });
@@ -35,11 +57,13 @@
       var trial = copy(pool), problems = [], unknown = [], need = {};
       o.items.forEach(function (it) {
         var p = byId(products, it.product_id);
-        if (!p || !p.print_grams || !p.print_material) { unknown.push(it.name); return; }
-        var k = key(p.print_material, it.color), missing = 0;
-        for (var i = 0; i < it.qty; i++) if (!take(trial, k, Number(p.print_grams))) missing++;
-        need[p.print_material + " " + it.color] = (need[p.print_material + " " + it.color] || 0) + it.qty * p.print_grams;
-        if (missing) problems.push(missing + " × " + it.name + " en " + p.print_material + " " + it.color);
+        if (!p || !ready(p)) { unknown.push(it.name); return; }
+        parts(p).forEach(function (x) {
+          var k = key(x.print_material, it.color), missing = 0;
+          for (var i = 0; i < it.qty; i++) if (!take(trial, k, Number(x.print_grams))) missing++;
+          need[x.print_material + " " + it.color] = (need[x.print_material + " " + it.color] || 0) + it.qty * x.print_grams;
+          if (missing) problems.push(missing + " × " + x.name + " en " + x.print_material + " " + it.color);
+        });
       });
       var total = {};
       o.items.forEach(function (it) { total[it.product_id] = (total[it.product_id] || 0) + it.qty; });
@@ -55,9 +79,6 @@
     return { orders: result, pool: pool };
   }
 
-  function capacity(pool, k, grams) {
-    return pool.filter(function (s) { return s.key === k; }).reduce(function (n, s) { return n + Math.floor(s.left / grams); }, 0);
-  }
 
   function orderHtml(o, v) {
     var lines = o.items.map(function (it) { return esc(it.qty) + " × " + esc(it.name) + " — <strong>" + esc(it.color) + "</strong>"; }).join("<br>");
@@ -97,16 +118,20 @@
         (p.print_grams ? g(p.print_grams) : "poids ?") + " · " + (p.print_minutes ? duration(p.print_minutes) : "temps ?") + " · " + esc(p.print_material || "matière ?") + "</p></div></div>";
       var stock = '<p class="make-stock">' + (p.stock == null ? "Stock non suivi" : "<b>" + p.stock + "</b> déjà en stock") + "</p>";
       var body;
-      if (!p.print_grams || !p.print_material) {
-        body = '<p class="verdict maybe">Il manque ' + (!p.print_grams ? "le poids" : "la matière") + '.</p><button class="btn small ghost" data-tab="stock">Compléter</button>';
+      if (!ready(p)) {
+        body = '<p class="verdict maybe">Il manque un poids ou une matière.</p><button class="btn small ghost" data-tab="stock">Compléter</button>';
       } else {
-        var mine = groups.filter(function (x) { return x.material === p.print_material.toUpperCase(); });
-        var total = mine.reduce(function (n, x) { return n + capacity(pool, x.k, p.print_grams); }, 0);
-        var all = mine.reduce(function (n, x) { return n + capacity(real, x.k, p.print_grams); }, 0);
+        var wanted = parts(p).map(function (x) { return x.print_material.toUpperCase(); });
+        var colors = [], seen = {};
+        groups.forEach(function (x) { var c = x.label.trim().toLowerCase(); if (wanted.indexOf(x.material) !== -1 && !seen[c]) { seen[c] = 1; colors.push(x.label); } });
+        var rows = colors.map(function (c) { return { label: c, free: count(pool, p, c), all: count(real, p, c) }; });
+        var total = rows.reduce(function (n, x) { return n + x.free; }, 0), all = rows.reduce(function (n, x) { return n + x.all; }, 0);
+        var missing = wanted.filter(function (m, i) { return wanted.indexOf(m) === i && !groups.some(function (x) { return x.material === m; }); });
         body = '<div class="big-num ' + (total ? "yes" : "no") + '"><b>' + total + "</b><span>à imprimer" + (all !== total ? " (" + all + " sans les commandes)" : "") + "</span></div>" +
-          (mine.length ? '<div class="chips">' + mine.map(function (x) { return "<span>" + esc(x.label) + " <b>" + capacity(pool, x.k, p.print_grams) + "</b></span>"; }).join("") + "</div>"
-            : '<p class="verdict no">Aucune bobine de ' + esc(p.print_material) + '.</p><button class="btn small ghost" data-tab="spools">Ajouter une bobine</button>');
+          (rows.length ? '<div class="chips">' + rows.map(function (x) { return "<span>" + esc(x.label) + " <b>" + x.free + "</b></span>"; }).join("") + "</div>" : "") +
+          (missing.length ? '<p class="verdict no">Aucune bobine de ' + esc(missing.join(" ni de ")) + '.</p><button class="btn small ghost" data-tab="spools">Ajouter une bobine</button>' : "");
       }
+      if (p.material_note) body += '<p class="why">' + esc(p.material_note) + "</p>";
       return '<div class="panel">' + head + body + stock + "</div>";
     }).join("") + "</div>";
   }
@@ -133,7 +158,9 @@
   function productsView() {
     function field(p, f, label, attrs) { return "<label>" + label + '<input data-f="' + f + '" type="number" ' + attrs + ' value="' + (p[f] == null ? "" : esc(p[f])) + '"></label>'; }
     return '<p class="hint">Stock = pièces déjà imprimées. Poids et temps : ceux affichés par Bambu Studio pour une pièce.</p>' + products.map(function (p) {
-      return '<div class="panel" data-product="' + esc(p.id) + '"><div class="make-head">' + thumb(p) + "<div><h3>" + esc(p.name) + '</h3></div></div><div class="at-row">' +
+      var head = '<div class="panel" data-product="' + esc(p.id) + '"><div class="make-head">' + thumb(p) + "<div><h3>" + esc(p.name) + "</h3><p>" + esc(p.material_note || "") + '</p></div></div><div class="at-row">';
+      if (p.components && p.components.length) return head + field(p, "stock", "En stock", 'min="0" inputmode="numeric" placeholder="non suivi"') + "<p>" + esc(p.print_material) + (p.print_grams ? " · " + g(p.print_grams) : "") + (p.print_minutes ? " · " + duration(p.print_minutes) : "") + "</p></div></div>";
+      return head +
         field(p, "stock", "En stock", 'min="0" inputmode="numeric" placeholder="non suivi"') +
         field(p, "print_grams", "Poids (g)", 'min="1" step="any" inputmode="decimal"') +
         field(p, "print_minutes", "Temps (min)", 'min="1" inputmode="numeric"') +
@@ -159,12 +186,13 @@
 
   function load() {
     return Promise.all([
-      sb.from("products").select("id,name,stock,print_grams,print_material,print_minutes,status,image_url").eq("kind", "product").order("sort_order"),
+      sb.from("products").select("id,name,stock,print_grams,print_material,print_minutes,status,image_url,slug,components,material_note").eq("kind", "product").order("sort_order"),
       sb.from("spools").select("*").order("created_at"),
       sb.from("hand_orders").select("*").order("created_at", { ascending: false }).limit(200)
     ]).then(function (r) {
       if (r.some(function (x) { return x.error; })) throw new Error("lecture");
       products = r[0].data; spools = r[1].data; orders = r[2].data;
+      fillPacks();
     });
   }
   function after(okMsg) {

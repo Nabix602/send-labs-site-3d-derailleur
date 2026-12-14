@@ -336,3 +336,4 @@ h2.section{font-size:1.1rem;margin:22px 0 10px}
 .cols14 .stack{height:120px;width:100%;display:flex;flex-direction:column;justify-content:flex-end;border-bottom:1px solid var(--line)}.cols14 i{display:block;width:100%}
 .hbar{display:grid;grid-template-columns:1fr auto;gap:0 10px;margin-top:12px;font-size:.88rem}.hbar .gauge{grid-column:1/-1}
 @media(max-width:600px){#admin .kpis{grid-template-columns:1fr 1fr;gap:8px}#admin .kpi{padding:10px}#admin .kpi b{font-size:1.25rem}}
+.why{color:var(--muted);font-size:.8rem;margin-top:8px}
