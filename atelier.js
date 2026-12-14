@@ -1,7 +1,7 @@
-/* Atelier (admin) : stock, bobines, faisabilité des commandes main propre */
+/* Atelier : module de admin.html (fabrication, commandes main propre, bobines, stock) */
 (function () {
   var S = window.SLapp, sb = S.sb, esc = S.esc, money = S.money;
-  var root = document.getElementById("atelier");
+  var root = document.getElementById("admin"), onChange = function () {};
   var products = [], spools = [], orders = [], flashMsg = null;
   var MATERIALS = ["PLA", "PLA-CF", "TPU", "PETG", "ABS", "ASA"];
   var DONE = { made: "Prête", delivered: "Remise", cancelled: "Annulée" };
@@ -98,7 +98,7 @@
       var stock = '<p class="make-stock">' + (p.stock == null ? "Stock non suivi" : "<b>" + p.stock + "</b> déjà en stock") + "</p>";
       var body;
       if (!p.print_grams || !p.print_material) {
-        body = '<p class="verdict maybe">Il manque ' + (!p.print_grams ? "le poids" : "la matière") + '.</p><button class="btn small ghost" data-tab="products">Compléter</button>';
+        body = '<p class="verdict maybe">Il manque ' + (!p.print_grams ? "le poids" : "la matière") + '.</p><button class="btn small ghost" data-tab="stock">Compléter</button>';
       } else {
         var mine = groups.filter(function (x) { return x.material === p.print_material.toUpperCase(); });
         var total = mine.reduce(function (n, x) { return n + capacity(pool, x.k, p.print_grams); }, 0);
@@ -150,20 +150,12 @@
       (done.length ? "<details><summary>Commandes terminées (" + done.length + ")</summary>" + done.map(function (o) { return orderHtml(o); }).join("") + "</details>" : "");
   }
 
-  function render() {
-    var c = check();
-    var waiting = orders.filter(function (o) { return o.status === "new" || o.status === "made"; }).length;
-    var toGet = orders.filter(function (o) { return o.status === "made"; }).reduce(function (n, o) { return n + o.total_cents; }, 0);
-    var got = orders.filter(function (o) { return o.paid; }).reduce(function (n, o) { return n + o.total_cents; }, 0);
-    function kpi(v, l) { return '<div class="kpi"><b>' + v + "</b><span>" + l + "</span></div>"; }
-    var names = { make: "🖨️ Fabriquer", orders: "📦 Commandes" + (waiting ? " (" + waiting + ")" : ""), spools: "🧵 Bobines", products: "⚙️ Produits" };
-    var h = '<div class="kpis four">' + kpi(waiting, "commandes en cours") + kpi(money(toGet), "à encaisser") + kpi(money(got), "encaissé") +
-      kpi(g(spools.reduce(function (n, s) { return n + Number(s.grams_left); }, 0)), "de filament") + "</div>";
-    h += '<div class="tabs">' + Object.keys(names).map(function (k) { return '<button data-tab="' + k + '" class="' + (k === tab ? "on" : "") + '">' + names[k] + "</button>"; }).join("") + "</div>";
-    h += '<div id="flash">' + (flashMsg ? notice(flashMsg[0], flashMsg[1] ? "ok" : "notice") : "") + "</div>";
-    h += tab === "make" ? makeView(c.pool) : tab === "orders" ? ordersView(c) : tab === "spools" ? spoolsView() : productsView();
-    root.innerHTML = h;
-  }
+  var views = {
+    make: function () { return makeView(check().pool); },
+    orders: function () { return ordersView(check()); },
+    spools: spoolsView,
+    stock: productsView
+  };
 
   function load() {
     return Promise.all([
@@ -171,22 +163,20 @@
       sb.from("spools").select("*").order("created_at"),
       sb.from("hand_orders").select("*").order("created_at", { ascending: false }).limit(200)
     ]).then(function (r) {
-      if (r.some(function (x) { return x.error; })) { root.innerHTML = notice("Lecture impossible."); return; }
+      if (r.some(function (x) { return x.error; })) throw new Error("lecture");
       products = r[0].data; spools = r[1].data; orders = r[2].data;
-      render();
     });
   }
   function after(okMsg) {
     return function (r) {
-      flashMsg = r.error ? ["Impossible : " + r.error.message, false] : [okMsg, true];
-      return load().then(function () { if (r.error) window.scrollTo(0, 0); });
+      return load().then(function () {
+        onChange(r.error ? "Impossible : " + r.error.message : okMsg, !r.error);
+      });
     };
   }
 
   function bind() {
     root.addEventListener("click", function (e) {
-      var t = e.target.closest("[data-tab]");
-      if (t) { tab = t.getAttribute("data-tab"); flashMsg = null; render(); return; }
       var b = e.target.closest("[data-act]");
       if (!b) return;
       var act = b.getAttribute("data-act"), id = b.getAttribute("data-id");
@@ -205,7 +195,7 @@
       }
       b.disabled = true;
       if (act === "filament" || act === "stock") sb.rpc("make_hand_order", { p_id: id, p_source: act }).then(after("Commande prête."));
-      else if (act === "delivered") sb.from("hand_orders").update({ status: "delivered", paid: true }).eq("id", id).then(after("Commande remise et payée."));
+      else if (act === "delivered") sb.from("hand_orders").update({ status: "delivered", paid: true, paid_at: new Date().toISOString() }).eq("id", id).then(after("Commande remise et payée."));
       else if (act === "cancel" && confirm("Annuler cette commande ?")) sb.from("hand_orders").update({ status: "cancelled" }).eq("id", id).then(after("Commande annulée."));
       else if (act === "delete" && confirm("Effacer définitivement ?")) sb.from("hand_orders").delete().eq("id", id).then(after("Commande effacée."));
       else if (act === "del-spool" && confirm("Supprimer cette bobine ?")) sb.from("spools").delete().eq("id", id).then(after("Bobine supprimée."));
@@ -225,19 +215,17 @@
       }
     });
     root.addEventListener("submit", function (e) {
-      e.preventDefault();
       var f = e.target;
+      if (f.id !== "spool-form") return;
+      e.preventDefault();
       sb.from("spools").insert({ material: f.elements.material.value, color: f.elements.color.value.trim(), grams_initial: Number(f.elements.base.value), grams_left: Number(f.elements.grams.value === "" ? f.elements.base.value : f.elements.grams.value) }).then(after("Bobine ajoutée."));
     });
   }
 
-  sb.auth.getSession().then(function (r) {
-    var s = r.data && r.data.session;
-    if (!s) { root.innerHTML = notice("Connecte-toi avec ton compte administrateur.") + '<p style="text-align:center;margin-top:20px"><a class="btn" href="connexion.html?next=atelier.html">Se connecter</a></p>'; return; }
-    return sb.from("profiles").select("role").eq("id", s.user.id).maybeSingle().then(function (p) {
-      if (!p.data || p.data.role !== "admin") { root.innerHTML = notice("Accès réservé aux administrateurs."); return; }
-      bind();
-      return load();
-    });
-  }).catch(function () { root.innerHTML = notice("Chargement impossible."); });
+  window.SLatelier = {
+    load: load,
+    html: function (name) { return views[name](); },
+    bind: function (cb) { onChange = cb; bind(); },
+    data: function () { return { products: products, spools: spools, orders: orders }; }
+  };
 })();

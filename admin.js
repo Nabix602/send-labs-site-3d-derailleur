@@ -24,24 +24,77 @@
     if (el) el.innerHTML = notice(msg, ok ? "ok" : "notice");
   }
 
+  var A = window.SLatelier;
+  var GROUPS = [
+    ["Atelier", { dash: "Tableau de bord", make: "Fabriquer", orders: "Commandes", spools: "Bobines", stock: "Stock" }],
+    ["Boutique en ligne", { products: "Produits", drop: "Drop", shop: "Livraison & promos", messages: "Messages", clients: "Clients", settings: "Réglages" }]
+  ];
   function tabsHtml() {
-    var names = { dash: "Tableau de bord", orders: "Commandes", products: "Produits", stock: "Stock", drop: "Drop", shop: "Livraison & promos", messages: "Messages", clients: "Clients", settings: "Réglages" };
-    return '<div class="tabs">' + Object.keys(names).map(function (k) {
-      return '<button data-tab="' + k + '" class="' + (k === tab ? "on" : "") + '">' + names[k] + "</button>";
-    }).join("") + '</div><div id="flash"></div><div id="tab-body"></div>';
+    return GROUPS.map(function (gr) {
+      return '<p class="tabs-title">' + gr[0] + '</p><div class="tabs">' + Object.keys(gr[1]).map(function (k) {
+        return '<button data-tab="' + k + '" class="' + (k === tab ? "on" : "") + '">' + gr[1][k] + "</button>";
+      }).join("") + "</div>";
+    }).join("") + '<div id="flash"></div><div id="tab-body"></div>';
   }
   function body() { return document.getElementById("tab-body"); }
 
+  /* Graphiques en HTML/CSS, sans bibliothèque */
+  function chartsHtml(site, hand, sold, spools) {
+    var max = 1, sum = 0, cols = "";
+    for (var k = 0; k < 14; k++) max = Math.max(max, (site[k] || 0) + (hand[k] || 0));
+    for (var j = 13; j >= 0; j--) {
+      var a = site[j] || 0, b = hand[j] || 0, d = new Date(Date.now() - j * 864e5);
+      sum += a + b;
+      cols += '<div class="col" title="' + d.toLocaleDateString("fr-FR") + " : site " + money(a) + ", main propre " + money(b) + '"><div class="stack"><i class="s2" style="height:' + (b / max * 100) + '%"></i><i class="s1" style="height:' + (a / max * 100) + '%"></i></div><small>' + d.getDate() + "</small></div>";
+    }
+    function hbars(rows, empty) {
+      return rows.length ? rows.map(function (r) {
+        return '<div class="hbar"><span>' + esc(r[0]) + "</span><b>" + esc(r[2]) + '</b><div class="gauge"><i style="width:' + Math.min(100, r[1]) + '%"></i></div></div>';
+      }).join("") : '<p class="hint">' + empty + "</p>";
+    }
+    var names = Object.keys(sold).sort(function (x, y) { return sold[y] - sold[x]; }).slice(0, 6), top = sold[names[0]] || 1;
+    return '<div class="panel"><h3>Encaissé sur 14 jours : ' + money(sum) + '</h3><p class="legend"><span class="s1"></span>Site <span class="s2"></span>Main propre</p><div class="cols14">' + cols + "</div></div>" +
+      '<div class="charts"><div class="panel"><h3>Les plus commandés</h3>' + hbars(names.map(function (n) { return [n, sold[n] / top * 100, sold[n]]; }), "Pas encore de commande.") + "</div>" +
+      '<div class="panel"><h3>Filament restant</h3>' + hbars(spools.map(function (x) { return [x.material + " " + x.color, x.grams_left / x.grams_initial * 100, Math.round(x.grams_left) + " g"]; }), "Aucune bobine : ajoute-en dans l\'onglet Bobines.") + "</div></div>";
+  }
+
+  function atelier(name) {
+    return function () { return A.load().then(function () { body().innerHTML = A.html(name); }); };
+  }
+
   var views = {
+    make: atelier("make"),
+    spools: atelier("spools"),
+    stock: atelier("stock"),
     dash: function () {
       return Promise.all([
         sb.from("orders").select("id,order_number,created_at,status,total_cents,full_name,address,relay_point,shipping_method,carrier,tracking_number,ambassador_code,email,phone,subtotal_cents,discount_cents,discount_code,shipping_cents,paid_at,shipped_at").order("created_at", { ascending: false }).limit(500),
         sb.from("products").select("name,stock,status").not("stock", "is", null).lte("stock", 3).eq("status", "published"),
-        sb.from("submissions").select("id", { count: "exact", head: true })
+        sb.from("submissions").select("id", { count: "exact", head: true }),
+        sb.from("order_items").select("name,quantity,orders(status)").limit(1000),
+        A.load()
       ]).then(function (r) {
         var o = r[0].data || [], low = r[1].data || [], msgs = r[2].count || 0;
         window.__orders = o;
-        var rev = 0, rev30 = 0, pend = [], paid = [], ship = 0, now = Date.now(), days = {};
+        var rev = 0, rev30 = 0, pend = [], paid = [], ship = 0, now = Date.now(), days = {}, handDays = {};
+        var at = A.data(), handGot = 0, handDue = 0, waiting = 0, minutes = 0, sold = {};
+        function count(name, n) { sold[name] = (sold[name] || 0) + n; }
+        at.orders.forEach(function (x) {
+          if (x.status === "cancelled") return;
+          x.items.forEach(function (it) {
+            count(it.name, it.qty);
+            var p = at.products.filter(function (q) { return q.id === it.product_id; })[0];
+            if (x.status === "new" && p && p.print_minutes) minutes += p.print_minutes * it.qty;
+          });
+          if (x.status === "new" || x.status === "made") waiting++;
+          if (x.status === "made") handDue += x.total_cents;
+          if (x.paid) {
+            handGot += x.total_cents;
+            var k = Math.floor((now - new Date(x.paid_at || x.created_at).getTime()) / 864e5);
+            if (k < 14) handDays[k] = (handDays[k] || 0) + x.total_cents;
+          }
+        });
+        (r[3].data || []).forEach(function (i) { if (i.orders && i.orders.status !== "cancelled") count(i.name, i.quantity); });
         o.forEach(function (x) {
           if (x.status === "paid" || x.status === "shipped") {
             rev += x.total_cents;
@@ -53,12 +106,13 @@
           if (x.status === "paid") paid.push(x);
           if (x.status === "shipped") ship++;
         });
-        var max = 1; for (var k = 0; k < 14; k++) max = Math.max(max, days[k] || 0);
-        var bars = ""; for (var j = 13; j >= 0; j--) bars += '<i title="J-' + j + " : " + money(days[j] || 0) + '" style="height:' + Math.round((days[j] || 0) / max * 100) + '%"></i>';
         function num(x) { return x.order_number ? "SL-" + x.order_number : x.id.slice(0, 8); }
         var kp = function (v, l) { return '<div class="kpi"><b>' + v + "</b><span>" + l + "</span></div>"; };
-        var h = '<div class="kpis">' + kp(money(rev), "Encaissé (total)") + kp(money(rev30), "Encaissé (30 jours)") + kp(pend.length, "À encaisser (virements)") + kp(paid.length, "À expédier") + kp(ship, "Expédiées") + kp(o.length ? money(Math.round(rev / Math.max(1, o.filter(function (x) { return x.status === "paid" || x.status === "shipped"; }).length))) : "—", "Panier moyen") + kp(msgs, "Messages / formulaires") + "</div>";
-        h += '<div class="panel"><h3>Encaissements, 14 derniers jours</h3><div class="bars">' + bars + '</div></div>';
+        var due = pend.reduce(function (n, x) { return n + x.total_cents; }, 0) + handDue;
+        var h = '<div class="kpis">' + kp(money(rev + handGot), "Encaissé (total)") + kp(money(due), "À encaisser") + kp(waiting + pend.length + paid.length, "Commandes en cours") +
+          kp(Math.floor(minutes / 60) + " h " + ("0" + (minutes % 60)).slice(-2), "D'impression en attente") +
+          kp(Math.round(at.spools.reduce(function (n, x) { return n + Number(x.grams_left); }, 0)) + " g", "De filament") + kp(msgs, "Messages") + "</div>";
+        h += chartsHtml(days, handDays, sold, at.spools);
         h += '<div class="panel"><h3>1. À encaisser (' + pend.length + ")</h3>" + (pend.length ? pend.map(function (x) {
           return '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)"><span><strong>' + esc(num(x)) + "</strong> · " + esc(x.full_name || "") + " · " + money(x.total_cents) + " · " + esc(S.dateFr(x.created_at)) +
             '</span><span><button class="btn small" data-action="mark-paid" data-id="' + esc(x.id) + '">Virement reçu</button> <button class="btn small ghost" data-action="mark-cancel" data-id="' + esc(x.id) + '">Annuler</button></span></div>';
@@ -75,10 +129,14 @@
     },
 
     orders: function () {
-      return sb.from("orders").select("*, order_items(*)").order("created_at", { ascending: false }).limit(100).then(function (r) {
-        if (r.error) { body().innerHTML = notice("Lecture impossible."); return; }
-        if (!r.data.length) { body().innerHTML = notice("Aucune commande pour le moment."); return; }
-        body().innerHTML = r.data.map(function (o) {
+      return Promise.all([
+        sb.from("orders").select("*, order_items(*)").order("created_at", { ascending: false }).limit(100),
+        A.load()
+      ]).then(function (res) {
+        var r = res[0], top = '<h2 class="section">Main propre</h2>' + A.html("orders") + '<h2 class="section">Commandes du site</h2>';
+        if (r.error) { body().innerHTML = top + notice("Lecture impossible."); return; }
+        if (!r.data.length) { body().innerHTML = top + notice("Aucune commande sur le site."); return; }
+        body().innerHTML = top + r.data.map(function (o) {
           var items = (o.order_items || []).map(function (i) { return esc(i.quantity) + " × " + esc(i.name) + " (" + money(i.unit_price_cents) + ")"; }).join("<br>");
           return '<div class="panel"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><strong>Commande ' + esc(o.order_number ? "SL-" + o.order_number : o.id.slice(0, 8)) + "</strong><span>" + esc(S.dateFr(o.created_at)) + "</span></div>" +
             "<p><strong>" + esc(o.full_name || "") + "</strong> · " + esc(o.phone || "") + "<br>" + esc(o.address || "").replace(/\n/g, "<br>") + "</p>" +
@@ -317,7 +375,7 @@
   function bind() {
     root.addEventListener("click", function (e) {
       var t = e.target.closest("[data-tab]");
-      if (t) { if (t.getAttribute("data-tab") === "stock") { location.href = "stock.html"; return; } show(t.getAttribute("data-tab")); return; }
+      if (t) { show(t.getAttribute("data-tab")); return; }
       var a = e.target.closest("[data-action]");
       if (!a) return;
       var act = a.getAttribute("data-action"), id = a.getAttribute("data-id");
@@ -462,7 +520,10 @@
     return sb.from("profiles").select("role").eq("id", s.user.id).maybeSingle().then(function (p) {
       if (!p.data || p.data.role !== "admin") { root.innerHTML = notice("Accès réservé aux administrateurs."); return; }
       bind();
-      show("orders");
+      A.bind(function (msg, ok) {
+        views[tab]().then(function () { flash(msg, ok); });
+      });
+      show("dash");
     });
   }).catch(function () { root.innerHTML = notice("Chargement impossible."); });
 })();

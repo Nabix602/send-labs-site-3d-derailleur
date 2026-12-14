@@ -35,5 +35,5 @@ Chaque `git push` sur `main` redéploie automatiquement sur Vercel.
 - **Admin** : tableau de bord (à encaisser / à expédier / stock bas / export CSV), commandes, produits, drop, livraison & promos, points ambassadeurs.
 
 ## Atelier et commandes main propre
-- `atelier.html` (admin) : stock, bobines (`spools`), poids et matière des produits, faisabilité des commandes.
+- `admin.html` (admin, avec `atelier.js`) : tableau de bord, stock, bobines (`spools`), poids et matière des produits, faisabilité des commandes.
 - `main-propre.html` (lien à partager, sans compte ni paiement) : table `hand_orders`, fonctions `hand_catalog`, `submit_hand_order`, `make_hand_order`.
