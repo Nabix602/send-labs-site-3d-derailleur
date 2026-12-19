@@ -1,4 +1,5 @@
 (function () {
+  var pb = document.getElementById("print"); if (pb) pb.addEventListener("click", function () { window.print(); });
   var C = window.SL || {};
   var sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey);
   var msg = document.getElementById("msg"), pick = document.getElementById("pick"), go = document.getElementById("go"), pr = document.getElementById("print"), sheet = document.getElementById("sheet");

@@ -1,4 +1,5 @@
 (function () {
+  var pb = document.getElementById("print"); if (pb) pb.addEventListener("click", function () { window.print(); });
   var C = window.SL || {}, sb = window.supabase.createClient(C.supabaseUrl, C.supabaseKey), box = document.getElementById("slip");
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function eur(c) { return (c / 100).toFixed(2).replace(".", ",") + " €"; }

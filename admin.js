@@ -344,7 +344,7 @@
     }
   });
 
-  function csvCell(v) { v = v == null ? "" : String(v); return '"' + v.replace(/"/g, '""').replace(/\r?\n/g, " ") + '"'; }
+  function csvCell(v) { v = v == null ? "" : String(v); if (/^[=+\-@\t\r]/.test(v) && isNaN(Number(v))) v = "'" + v; return '"' + v.replace(/"/g, '""').replace(/\r?\n/g, " ") + '"'; }
   root.addEventListener("click", function (e) {
     var a = e.target.closest("[data-action]");
     if (!a) return;
