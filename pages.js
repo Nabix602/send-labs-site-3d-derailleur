@@ -96,9 +96,30 @@
       return Promise.all([S.loadProducts(), S.loadDrop()]).then(function (res) {
         var list = res[0], drop = res[1];
         var cage = list.filter(function (p) { return p.slug === "send-cage"; })[0];
-        if (cage && cage.price_cents != null) document.getElementById("cage-price").textContent = money(cage.price_cents);
-        document.getElementById("range").innerHTML = list.filter(function (p) { return p.kind === "product" && p.slug !== "send-cage" && !p.is_drop; }).map(S.productCard).join("");
-        document.getElementById("gifts").innerHTML = list.filter(function (p) { return p.kind === "gift_card"; }).map(S.giftCard).join("");
+        function scene(cls, photo, alt, inner) {
+          var u = photo ? S.safeUrl(photo) : "";
+          return '<section class="scene ' + cls + '">' + (u ? '<img class="bg" src="' + esc(u) + '" alt="' + esc(alt || "") + '" loading="lazy">' : "") + '<div class="scene-in">' + inner + "</div></section>";
+        }
+        function buy(p) {
+          if (p.status !== "published") return '<a class="btn" href="contact.html">Être prévenu</a>';
+          if (p.stock != null && p.stock <= 0) return '<button class="btn" disabled>Épuisé</button>';
+          return '<button class="btn" data-add="' + esc(p.id) + '">Ajouter · ' + money(p.price_cents) + "</button>";
+        }
+        function productScene(p, big) {
+          return scene("product", p.image_url, p.name,
+            (p.status === "soon" ? '<span class="badge">Bientôt disponible</span>' : "") +
+            (big ? "<h1>" : "<h2>") + esc(p.name) + (big ? "</h1>" : "</h2>") +
+            "<p>" + esc(p.tagline || "") + '</p><div class="actions">' + buy(p) + '<a class="btn ghost" href="produit.html?p=' + esc(p.slug) + '">Voir le produit</a></div>');
+        }
+        var html = "";
+        if (cage) html += productScene(cage, true);
+        list.filter(function (p) { return p.kind === "product" && p.slug !== "send-cage" && !p.is_drop && p.price_cents != null; }).forEach(function (p) { html += productScene(p, false); });
+        html += scene("story", "https://images.unsplash.com/photo-1652361561601-8e1fb5ff80ef?fm=jpg&q=70&w=1600&auto=format&fit=crop", "Rider VTT en forêt, photo Tim Foster / Unsplash",
+          "<h2>Conçu pour les chutes.<br>Testé sur les chemins des Yvelines.</h2><p>Chaque pièce est dessinée, imprimée et contrôlée à la main dans notre atelier.</p>");
+        html += scene("gifts", "", "", "<h2>Offrir la liberté de choisir.</h2><p>La carte cadeau SendLabs, utilisable sur toute la boutique.</p><div class=\"gift-row\">" +
+          list.filter(function (p) { return p.kind === "gift_card"; }).map(function (p) { return '<button class="btn ghost" data-add="' + esc(p.id) + '">' + Math.round(p.price_cents / 100) + " €</button>"; }).join("") + "</div>");
+        html += scene("final", "", "", '<h2>Rejoins l\'expérience SendLabs.</h2><div class="actions"><a class="btn" href="boutique.html">Voir toute la boutique</a></div>');
+        document.getElementById("scenes").innerHTML = html;
         var banner = document.getElementById("drop-banner");
         if (banner && drop.enabled) {
           var when = drop.upcoming && drop.start ? "Ouverture le " + drop.start.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "En cours";

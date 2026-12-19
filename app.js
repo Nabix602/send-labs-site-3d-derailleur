@@ -193,6 +193,21 @@
     badge();
   }
 
+  /* Barre de raccourcis réservée au compte admin (invisible pour les autres) */
+  function showAdminBar() {
+    var h = document.getElementById("site-header");
+    if (!h || h.querySelector(".admin-bar")) return;
+    var bar = document.createElement("div");
+    bar.className = "admin-bar";
+    var links = [["Tableau de bord", "admin.html#dash"], ["Fabriquer", "admin.html#make"], ["Commandes", "admin.html#orders"], ["Bobines", "admin.html#spools"], ["Stock", "admin.html#stock"], ["Produits", "admin.html#products"]];
+    bar.innerHTML = "<b>ADMIN</b>" + links.map(function (l) { return '<a href="' + l[1] + '">' + l[0] + "</a>"; }).join("") + '<a href="main-propre.html" id="ab-hand">Page main propre</a>';
+    h.insertBefore(bar, h.firstChild);
+    sb.from("hand_config").select("value").eq("key", "code").maybeSingle().then(function (r) {
+      var a = document.getElementById("ab-hand");
+      if (a && r.data && r.data.value) a.href = "main-propre.html#code=" + r.data.value;
+    });
+  }
+
   function refreshAuth() {
     sb.auth.getSession().then(function (r) {
       var s = r.data && r.data.session;
@@ -204,6 +219,7 @@
       sb.from("profiles").select("role").eq("id", s.user.id).maybeSingle().then(function (p) {
         var adm = document.getElementById("drawer-admin");
         if (adm && p.data && p.data.role === "admin") { adm.style.display = "block"; }
+        if (p.data && p.data.role === "admin") showAdminBar();
       });
     });
   }

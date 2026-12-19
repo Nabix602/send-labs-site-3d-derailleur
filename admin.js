@@ -293,6 +293,7 @@
 
   function show(t) {
     tab = t;
+    try { history.replaceState(null, "", "#" + t); } catch (e) { /* ignoré */ }
     root.innerHTML = tabsHtml();
     views[t]().catch(function () { body().innerHTML = notice("Chargement impossible."); });
   }
@@ -523,7 +524,8 @@
       A.bind(function (msg, ok) {
         views[tab]().then(function () { flash(msg, ok); });
       });
-      show("dash");
+      var first = location.hash.replace("#", "");
+      show(views[first] ? first : "dash");
     });
   }).catch(function () { root.innerHTML = notice("Chargement impossible."); });
 })();
