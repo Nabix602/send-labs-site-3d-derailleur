@@ -23,5 +23,11 @@
       "source": "/stock",
       "destination": "/stock.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/keepalive",
+      "schedule": "0 7 * * *"
+    }
   ]
 }

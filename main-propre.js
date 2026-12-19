@@ -3,6 +3,7 @@
   var S = window.SLapp, sb = S.sb, esc = S.esc, money = S.money;
   var root = document.getElementById("hand");
   var data = null, cart = [], form = { name: "", note: "" };
+  var code = (location.hash.match(/code=([A-Za-z0-9]+)/) || [])[1] || "";
 
   function byId(id) { return data.products.filter(function (p) { return p.id === id; })[0]; }
   function colorsFor(material) {
@@ -85,7 +86,7 @@
     if (!cart.length) return msg("Ajoute au moins un produit.");
     var btn = e.target.querySelector("button[type=submit]");
     btn.disabled = true;
-    sb.rpc("submit_hand_order", { p_name: form.name, p_items: cart.map(function (i) { return { product_id: i.id, qty: i.qty, color: i.color }; }), p_note: form.note }).then(function (r) {
+    sb.rpc("submit_hand_order", { p_name: form.name, p_items: cart.map(function (i) { return { product_id: i.id, qty: i.qty, color: i.color }; }), p_note: form.note, p_code: code }).then(function (r) {
       if (r.error) { btn.disabled = false; return msg(r.error.message || "Envoi impossible."); }
       root.innerHTML = '<div class="ok">C\'est envoyé ! On te dit quand c\'est prêt, tu paies à la remise.</div><p style="text-align:center"><button class="btn ghost small" id="again">Nouvelle commande</button></p>';
       window.scrollTo(0, 0);
@@ -95,6 +96,7 @@
   sb.rpc("hand_catalog").then(function (r) {
     if (r.error || !r.data || !r.data.products.length) { root.innerHTML = '<div class="notice">Chargement impossible, réessaie dans un instant.</div>'; return; }
     data = r.data;
+    if (data.needs_code && !code) { root.innerHTML = '<div class="notice">Cette page est privée. Utilise le lien complet que l\'atelier t\'a envoyé.</div>'; return; }
     render();
   });
 })();

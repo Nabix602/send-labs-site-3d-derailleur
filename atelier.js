@@ -2,7 +2,7 @@
 (function () {
   var S = window.SLapp, sb = S.sb, esc = S.esc, money = S.money;
   var root = document.getElementById("admin"), onChange = function () {};
-  var products = [], spools = [], orders = [], flashMsg = null;
+  var products = [], spools = [], orders = [], flashMsg = null, handCode = "";
   var MATERIALS = ["PLA", "PLA-CF", "TPU", "PETG", "PETG-CF", "ABS", "ASA"];
   var DONE = { made: "Prête", delivered: "Remise", cancelled: "Annulée" };
 
@@ -116,7 +116,8 @@
     return intro + '<div class="make">' + products.filter(function (p) { return p.status !== "draft"; }).map(function (p) {
       var head = '<div class="make-head">' + thumb(p) + "<div><h3>" + esc(p.name) + "</h3><p>" +
         (p.print_grams ? g(p.print_grams) : "poids ?") + " · " + (p.print_minutes ? duration(p.print_minutes) : "temps ?") + " · " + esc(p.print_material || "matière ?") + "</p></div></div>";
-      var stock = '<p class="make-stock">' + (p.stock == null ? "Stock non suivi" : "<b>" + p.stock + "</b> déjà en stock") + "</p>";
+      var cost = costOf(p), margin = cost == null ? "" : '<p class="why">Filament ≈ ' + money(Math.round(cost * 100)) + " · il te reste ≈ " + money(p.price_cents - Math.round(cost * 100)) + " avant emballage et cotisations</p>";
+      var stock = margin + '<p class="make-stock">' + (p.stock == null ? "Stock non suivi" : "<b>" + p.stock + "</b> déjà en stock") + "</p>";
       var body;
       if (!ready(p)) {
         body = '<p class="verdict maybe">Il manque un poids ou une matière.</p><button class="btn small ghost" data-tab="stock">Compléter</button>';
@@ -150,6 +151,7 @@
         '<div class="gauge"><i style="width:' + pct + '%"></i></div>' +
         '<div class="use"><input data-used type="number" min="0" step="any" inputmode="decimal" placeholder="Grammes utilisés" aria-label="Grammes utilisés"><button class="btn small" data-act="use" data-id="' + esc(s.id) + '">Retirer</button></div>' +
         '<details class="desc"><summary>Corriger ou supprimer</summary><div class="at-row">' +
+        '<label>Prix payé (€)<input data-f="price_cents" data-euro type="number" min="0" step="any" value="' + (s.price_cents == null ? "" : esc(s.price_cents / 100)) + '"></label>' +
         '<label>Restant (g)<input data-f="grams_left" type="number" min="0" max="20000" step="any" value="' + esc(s.grams_left) + '"></label>' +
         '<label>De base (g)<input data-f="grams_initial" type="number" min="1" max="20000" step="any" value="' + esc(s.grams_initial) + '"></label>' +
         '<button class="btn small ghost" data-act="del-spool" data-id="' + esc(s.id) + '">Supprimer</button></div></details></div>';
@@ -157,7 +159,8 @@
       '<form id="spool-form" class="panel"><h3>+ Nouvelle bobine</h3><div class="at-row"><label>Matière<select name="material">' + MATERIALS.map(function (m) { return "<option>" + m + "</option>"; }).join("") + "</select></label>" +
       '<label>Couleur<input name="color" required maxlength="30" placeholder="Noir"></label>' +
       '<label>Poids de base (g)<input name="base" type="number" required min="1" max="20000" step="any" value="1000" inputmode="decimal"></label>' +
-      '<label>Il reste (g)<input name="grams" type="number" min="0" max="20000" step="any" placeholder="si entamée" inputmode="decimal"></label></div>' +
+      '<label>Il reste (g)<input name="grams" type="number" min="0" max="20000" step="any" placeholder="si entamée" inputmode="decimal"></label>' +
+      '<label>Prix payé (€)<input name="price" type="number" min="0" step="any" placeholder="pour la marge" inputmode="decimal"></label></div>' +
       '<button class="btn small" type="submit">Ajouter la bobine</button></form>';
   }
 
@@ -174,11 +177,38 @@
     }).join("");
   }
 
+  /* Alerte si trop d'impression en attente */
+  function warnHtml() {
+    var min = 0;
+    orders.filter(function (o) { return o.status === "new"; }).forEach(function (o) {
+      o.items.forEach(function (it) { var p = byId(products, it.product_id); if (p && p.print_minutes) min += p.print_minutes * it.qty; });
+    });
+    if (min < 600) return "";
+    return '<div class="notice">⏱️ ' + duration(min) + " d'impression en attente : prévois plusieurs jours, et préviens tes potes du délai.</div>";
+  }
+
+  /* Coût du filament au gramme pour une matière (moyenne des bobines dont le prix est connu) */
+  function costPerGram(material) {
+    var l = spools.filter(function (s) { return s.price_cents != null && s.material.toUpperCase() === String(material).toUpperCase(); });
+    var g0 = l.reduce(function (n, s) { return n + Number(s.grams_initial); }, 0);
+    return g0 ? l.reduce(function (n, s) { return n + s.price_cents; }, 0) / g0 / 100 : null;
+  }
+  function costOf(p) {
+    var l = parts(p), total = 0;
+    for (var i = 0; i < l.length; i++) {
+      var c = costPerGram(l[i].print_material);
+      if (c == null || !l[i].print_grams) return null;
+      total += c * l[i].print_grams;
+    }
+    return total;
+  }
+
   function ordersView(c) {
     var open = orders.filter(function (o) { return o.status === "new" || o.status === "made"; });
     var done = orders.filter(function (o) { return o.status === "delivered" || o.status === "cancelled"; });
     return '<div class="panel"><h3>Le lien pour tes potes</h3><p class="hint">Ils commandent sans compte et sans payer.</p>' +
-      '<div class="actions"><button class="btn small" data-act="copy">Copier le lien</button><a class="btn small ghost" href="main-propre.html">Voir la page</a></div></div>' +
+      '<div class="actions"><button class="btn small" data-act="copy">Copier le lien</button><a class="btn small ghost" href="' + esc("main-propre.html" + (handCode ? "#code=" + handCode : "")) + '">Voir la page</a></div>' +
+      '<details class="desc"><summary>Code du lien</summary><div class="use"><input data-code value="' + esc(handCode) + '" maxlength="20" aria-label="Code du lien"><button class="btn small" data-act="save-code">Changer</button></div><p class="hint">Vide = page ouverte à tous. Changer le code désactive les anciens liens.</p></details></div>' + warnHtml() +
       (open.length ? open.map(function (o) { return orderHtml(o, c.orders[o.id]); }).join("") : notice("Aucune commande en cours.")) +
       (done.length ? "<details><summary>Commandes terminées (" + done.length + ")</summary>" + done.map(function (o) { return orderHtml(o); }).join("") + "</details>" : "");
   }
@@ -192,12 +222,13 @@
 
   function load() {
     return Promise.all([
-      sb.from("products").select("id,name,stock,print_grams,print_material,print_minutes,status,image_url,slug,components,material_note").eq("kind", "product").order("sort_order"),
+      sb.from("products").select("id,name,stock,print_grams,print_material,print_minutes,status,price_cents,image_url,slug,components,material_note").eq("kind", "product").order("sort_order"),
       sb.from("spools").select("*").order("created_at"),
-      sb.from("hand_orders").select("*").order("created_at", { ascending: false }).limit(200)
+      sb.from("hand_orders").select("*").order("created_at", { ascending: false }).limit(200),
+      sb.from("hand_config").select("value").eq("key", "code").maybeSingle()
     ]).then(function (r) {
       if (r.some(function (x) { return x.error; })) throw new Error("lecture");
-      products = r[0].data; spools = r[1].data; orders = r[2].data;
+      products = r[0].data; spools = r[1].data; orders = r[2].data; handCode = (r[3].data && r[3].data.value) || "";
       fillPacks();
     });
   }
@@ -215,8 +246,14 @@
       if (!b) return;
       var act = b.getAttribute("data-act"), id = b.getAttribute("data-id");
       if (act === "copy") {
-        var link = new URL("main-propre.html", location.href).href;
+        var link = new URL("main-propre.html", location.href).href + (handCode ? "#code=" + handCode : "");
         (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () { b.textContent = "Lien copié ✓"; }, function () { prompt("Copie ce lien :", link); });
+        return;
+      }
+      if (act === "save-code") {
+        var nc = b.closest("details").querySelector("[data-code]").value.trim().replace(/[^A-Za-z0-9]/g, "");
+        b.disabled = true;
+        sb.from("hand_config").upsert({ key: "code", value: nc }).then(after(nc ? "Code changé : recopie le lien." : "Code retiré : la page est ouverte à tous."));
         return;
       }
       if (act === "use") {
@@ -240,7 +277,7 @@
       if (spool) {
         var field = e.target.getAttribute("data-f");
         if (!field || v === "" || Number(v) < 0) return;
-        var change = {}; change[field] = Number(v);
+        var change = {}; change[field] = e.target.hasAttribute("data-euro") ? Math.round(Number(v) * 100) : Number(v);
         sb.from("spools").update(change).eq("id", spool.getAttribute("data-spool")).then(after("Bobine mise à jour."));
       } else if (prod) {
         var f = e.target.getAttribute("data-f"), patch = {};
@@ -252,7 +289,7 @@
       var f = e.target;
       if (f.id !== "spool-form") return;
       e.preventDefault();
-      sb.from("spools").insert({ material: f.elements.material.value, color: f.elements.color.value.trim(), grams_initial: Number(f.elements.base.value), grams_left: Number(f.elements.grams.value === "" ? f.elements.base.value : f.elements.grams.value) }).then(after("Bobine ajoutée."));
+      sb.from("spools").insert({ material: f.elements.material.value, color: f.elements.color.value.trim(), grams_initial: Number(f.elements.base.value), price_cents: f.elements.price.value === "" ? null : Math.round(Number(f.elements.price.value) * 100), grams_left: Number(f.elements.grams.value === "" ? f.elements.base.value : f.elements.grams.value) }).then(after("Bobine ajoutée."));
     });
   }
 
