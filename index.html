@@ -11,8 +11,23 @@
 <body data-page="home">
 <header id="site-header"></header>
 <main>
-<div id="drop-banner" class="drop-top"></div>
-<div id="scenes"></div>
+<section class="u-hero">
+  <img class="u-hero-bg" src="https://images.unsplash.com/photo-1652361561601-8e1fb5ff80ef?fm=jpg&q=75&w=2000&auto=format&fit=crop" alt="Rider VTT en forêt, photo Tim Foster / Unsplash" fetchpriority="high">
+  <div class="u-hero-in"><img class="u-logo" src="logo.png" alt="SendLabs" width="154" height="44"><p>Protections vélo imprimées en 3D, dans les Yvelines</p><a class="u-btn" href="boutique.html">boutique</a></div>
+</section>
+<section class="u-block"><div id="drop-banner"></div><h2 class="u-title">Nos produits</h2>
+  <div class="pc-wrap"><button class="pc-arrow l" data-scroll="-1" aria-label="Précédent">‹</button><div class="pc-track" id="range"></div><button class="pc-arrow r" data-scroll="1" aria-label="Suivant">›</button></div></section>
+<section class="u-split">
+  <div class="u-split-text"><h2>Send Cage</h2><h3>L'AirTag invisible, conçu pour durer.</h3>
+    <p>Un profil ultra épuré de 28 g pensé pour la route, le gravel et le VTT, sans altérer la ligne du vélo. Conçu, imprimé et contrôlé à la main dans notre atelier des Yvelines.</p>
+    <p class="u-price"><strong id="cage-price">24,90 €</strong> TTC</p><a class="u-btn dark" href="produit.html?p=send-cage">voir</a></div>
+  <a class="u-split-img" href="produit.html?p=send-cage"><img src="photos/terre-send-cage-noir.webp" alt="Porte-gourde Send Cage SendLabs" loading="lazy"></a>
+</section>
+<section class="u-tiles">
+  <a class="u-tile" href="boutique.html?cat=Protections"><img src="photos/protege-derailleur-monte.webp" alt="" loading="lazy"><div><h3>Collection protections</h3><span class="u-btn">voir tout</span></div></a>
+  <a class="u-tile" href="boutique.html?cat=Accessoires"><img src="photos/plaque-mtb-monte.webp" alt="" loading="lazy"><div><h3>Collection accessoires</h3><span class="u-btn">voir plus</span></div></a>
+</section>
+<section class="u-block u-gift"><h2 class="u-title">Carte cadeau</h2><p>Offre la liberté de choisir. Utilisable sur toute la boutique.</p><div class="u-gift-row" id="gifts"></div></section>
 </main>
 <footer id="site-footer"></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>

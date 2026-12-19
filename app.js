@@ -73,6 +73,21 @@
       '<h3>' + esc(p.name) + '</h3><p>' + esc(p.tagline || "") + '</p>' + (cmpPrice(p) ? '<p class="price-line">' + priceHtml(p) + '</p>' : '') + '<div class="actions">' +
       '<a class="btn small ghost" href="produit.html?p=' + esc(p.slug) + '">Détails</a>' + buy + '</div></div></article>';
   }
+  /* Carte produit « boutique » : grande photo, nom à gauche, prix à droite */
+  function tile(p) {
+    var u = safeUrl(p.image_url), c = cmpPrice(p), ext = extUrl(p.external_url);
+    var img = u ? '<img src="' + esc(u) + '" alt="' + esc(p.name) + '" loading="lazy">' : '<span class="pc-ph">' + esc(p.name.charAt(0)) + "</span>";
+    var badge = soldOut(p) ? '<span class="pc-badge">Épuisé</span>' : p.status === "soon" ? '<span class="pc-badge">Bientôt</span>' : c ? '<span class="pc-badge sale">-' + Math.round((1 - p.price_cents / c) * 100) + "%</span>" : "";
+    var quick = p.status === "published" && !soldOut(p) && p.price_cents != null && !ext ? '<button type="button" class="pc-quick" data-add="' + esc(p.id) + '">Ajouter au panier</button>' : "";
+    var href = "produit.html?p=" + esc(p.slug);
+    return '<article class="pc"><a class="pc-img" href="' + href + '">' + img + badge + "</a>" + quick +
+      '<a class="pc-meta" href="' + href + '"><span>' + esc(p.name) + '</span><span class="pc-price">' + (c ? "<s>" + money(c) + "</s> " : "") + (p.price_cents != null ? money(p.price_cents) : "") + "</span></a></article>";
+  }
+  function giftTile(p) {
+    var eur = Math.round(p.price_cents / 100);
+    return '<article class="pc"><div class="pc-img gift"><b>' + eur + ' €</b><small>Carte cadeau</small></div><button type="button" class="pc-quick" data-add="' + esc(p.id) + '">Ajouter au panier</button>' +
+      '<div class="pc-meta"><span>Carte cadeau</span><span class="pc-price">' + eur + " €</span></div></article>";
+  }
   function giftCard(p) {
     var pop = p.tagline === "Populaire";
     var eur = Math.round(p.price_cents / 100);
@@ -155,7 +170,7 @@
       h.innerHTML = '<div class="bf-bar" id="bf-bar"></div><div class="announce" id="announce"></div><div class="wrap hdr">' +
         '<div><button class="burger" id="burger" aria-label="Ouvrir le menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>' +
         '<a class="logo" href="index.html" aria-label="SendLabs, accueil"><img src="logo.png" alt="SendLabs" width="154" height="44"></a>' +
-        '<nav class="dnav" aria-label="Navigation"><a href="index.html">Accueil</a><a href="boutique.html">Catalogue</a><a href="ambassadeurs.html">Ambassadeurs</a><a href="faq.html">FAQ</a><a href="contact.html">Contact</a></nav>' +
+        '<nav class="dnav" aria-label="Navigation"><a href="index.html">Accueil</a><a href="boutique.html">Boutique</a><a href="ambassadeurs.html">Ambassadeurs</a><a href="faq.html">FAQ</a><a href="contact.html">Contact</a></nav>' +
         '<div class="hdr-right"><a class="cart" href="panier.html" aria-label="Panier"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/></svg><span class="count" id="cart-count"></span></a>' +
         '<a class="pill-btn" id="auth-link" href="connexion.html">Se connecter</a></div></div>';
 
@@ -374,10 +389,21 @@
   window.SLapp = {
     sb: sb, esc: esc, money: money, dateFr: dateFr, safeUrl: safeUrl, priceHtml: priceHtml, soldOut: soldOut, lowStock: lowStock, extUrl: extUrl, extBtn: extBtn,
     readCart: readCart, writeCart: writeCart, loadProducts: loadProducts,
-    productCard: productCard, giftCard: giftCard, loadDrop: loadDrop, dropCard: dropCard
+    productCard: productCard, tile: tile, giftTile: giftTile, giftCard: giftCard, loadDrop: loadDrop, dropCard: dropCard
   };
 
+  if (!/^(admin|stock)$/.test(document.body.getAttribute("data-page") || "")) document.body.classList.add("light");
   renderChrome();
+  (function () {
+    var here = pageName() === "index" ? "index.html" : pageName() + ".html";
+    document.querySelectorAll(".dnav a").forEach(function (a) { if (a.getAttribute("href") === here) a.classList.add("on"); });
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-scroll]");
+      if (!b) return;
+      var t = b.parentNode.querySelector(".pc-track");
+      if (t) t.scrollBy({ left: Number(b.getAttribute("data-scroll")) * t.clientWidth * 0.85, behavior: "smooth" });
+    });
+  })();
   refreshAuth();
   loadAnnouncement();
   showDropLink();

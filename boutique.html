@@ -10,10 +10,13 @@
 </head>
 <body data-page="shop">
 <header id="site-header"></header>
-<main class="wrap">
-<div class="page-title"><h1>La boutique</h1><p>Conçus et imprimés en 3D par SendLabs.</p></div>
-<section class="block"><div class="grid" id="products"></div></section>
-<section class="block"><span class="eyebrow">Cartes cadeaux</span><h2>Offrez la liberté de choisir.</h2><div class="grid" id="gifts"></div></section>
+<main>
+<section class="shop-head"><h1>Boutique</h1><p>Protections et accessoires vélo conçus et imprimés en 3D par SendLabs. Faits pour rouler, tomber et repartir.</p></section>
+<div class="shop-layout">
+  <aside class="filters"><h3>Catégorie</h3><div id="cats" class="cats"></div><h3>Trier par prix</h3>
+    <select id="sort" aria-label="Trier par prix"><option value="">Par défaut</option><option value="asc">Prix croissant</option><option value="desc">Prix décroissant</option></select></aside>
+  <div class="pc-grid" id="products"></div>
+</div>
 </main>
 <footer id="site-footer"></footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
